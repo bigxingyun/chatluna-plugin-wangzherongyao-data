@@ -1,0 +1,192 @@
+import { pinyin } from 'pinyin-pro'
+import { QueryError } from './client.js'
+
+export const modes = { 全分段: 1, '1350+': 3, 顶端排位: 4, 顶端巅峰: 10, 巅峰千强: 5 }
+export const lanes = { 对抗路: 0, 中路: 1, 发育路: 2, 打野: 3, 游走: 4 }
+export const metrics = { 胜率: 'winRate', 出场率: 'pickRate', 禁用率: 'banRate' } as const
+export const areas = { Q区平均: 'q', 安卓Q区: 'aq', 苹果Q区: 'iq', 安卓V区: 'av', 苹果V区: 'iv' }
+export const actions = ['英雄', '对比', '榜单', '梯度', '战力', '出装', '对位'] as const
+export type Mode = keyof typeof modes
+export type Lane = keyof typeof lanes
+export interface Settings {
+  defaultMode: Mode
+  limit: number
+  aliases: Record<string, string>
+  aiTool: boolean
+}
+
+const synonyms = new Map(
+  Object.entries({
+    千强: '巅峰千强',
+    巅峰赛千强: '巅峰千强',
+    '1350': '1350+',
+    顶巅: '顶端巅峰',
+    上路: '对抗路',
+    边路: '对抗路',
+    中单: '中路',
+    射手: '发育路',
+    下路: '发育路',
+    辅助: '游走',
+    禁用: '禁用率',
+    出场: '出场率',
+    ban率: '禁用率',
+    Q区: 'Q区平均',
+    安卓微信: '安卓V区',
+    苹果微信: '苹果V区',
+    安卓QQ: '安卓Q区',
+    苹果QQ: '苹果Q区'
+  })
+)
+const charts = new Map([
+  ['胜率榜', '胜率'],
+  ['出场榜', '出场率'],
+  ['出场率榜', '出场率'],
+  ['禁用榜', '禁用率'],
+  ['禁用率榜', '禁用率']
+])
+const names = new Map([
+  ['木兰', '花木兰'],
+  ['猴子', '孙悟空'],
+  ['香香', '孙尚香'],
+  ['卤蛋', '鲁班七号'],
+  ['阿离', '公孙离'],
+  ['橘子', '橘右京'],
+  ['猫咪', '沈梦溪'],
+  ['火舞', '不知火舞']
+])
+export const help = [
+  '王者荣耀数据查询 · 天元之弈',
+  '王者 小乔  /  王者 英雄 小乔 中路',
+  '王者 对比 小乔 沈梦溪 1350+',
+  '王者 榜单 打野 胜率 前5  /  王者 禁用榜',
+  '王者 梯度 发育路  /  王者 战力 小乔 安卓Q区',
+  '战力区服：' + Object.keys(areas).join('、'),
+  '王者 出装 小乔  /  王者 对位 弈星 沈梦溪 中路',
+  '英雄、对比、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
+  '除对位外可加日期 YYYY-MM-DD。英雄支持拼音、首字母和别名。'
+].join('\n')
+
+export function beijing(daysAgo = 0, now = Date.now()) {
+  return new Date(now + 8 * 3600_000 - daysAgo * 86400_000).toISOString().slice(0, 10)
+}
+export function checkDate(date: string) {
+  const time = Date.parse(date + 'T00:00:00Z')
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== date ||
+    date > beijing()
+  ) {
+    throw new QueryError('请填写有效的非未来日期，例如 2026-01-01。')
+  }
+  return date
+}
+function has<T extends object>(obj: T, key: string): key is Extract<keyof T, string> {
+  return Object.hasOwn(obj, key)
+}
+export function parseInput(text: string, settings: Settings) {
+  if (text.length > 150) throw new QueryError('查询过长，请输入“王者 帮助”查看示例。')
+  const tokens = text
+    .normalize('NFKC')
+    .trim()
+    .split(/[\s,、]+/)
+    .filter(Boolean)
+  if (tokens[0] === '王者') tokens.shift()
+  const first = tokens[0]
+  if (!first || ['帮助', 'help'].includes(first)) return
+  const chart = charts.get(first)
+  if (chart) tokens.splice(0, 1, '榜单', chart)
+  const action = actions.find((k) => k === tokens[0]) ?? '英雄'
+  if (tokens[0] === action) tokens.shift()
+
+  const heroes: string[] = []
+  let mode: Mode | undefined, lane: Lane | undefined, date: string | undefined
+  let metric: keyof typeof metrics | undefined, area: keyof typeof areas | undefined
+  let limit: number | undefined,
+    includeLow = false
+  const seen = new Set<string>()
+  function only(key: string, allowed: boolean) {
+    if (!allowed) throw new QueryError(action + '查询不支持指定' + key + '。')
+    if (seen.has(key)) throw new QueryError('请只指定一个' + key + '。')
+    seen.add(key)
+  }
+  for (const token of tokens) {
+    const word = synonyms.get(token) ?? token
+    if (has(modes, word)) {
+      only('分段', ['英雄', '对比', '榜单'].includes(action))
+      mode = word
+    } else if (has(lanes, word)) {
+      only('分路', ['英雄', '榜单', '梯度', '对位', '出装'].includes(action))
+      lane = word
+    } else if (has(metrics, word)) {
+      only('排序指标', action === '榜单')
+      metric = word
+    } else if (has(areas, word)) {
+      only('区服', action === '战力')
+      area = word
+    } else if (/^前\d+$/.test(word)) {
+      only('条数', action === '榜单' || action === '梯度')
+      limit = Number(word.slice(1))
+      if (limit < 1 || limit > 20) throw new QueryError('榜单条数范围为 1–20。')
+    } else if (word === '含低出场') {
+      only('低出场选项', action === '榜单')
+      includeLow = true
+    } else if (/^\d{4}[-/]|^\d{8}$/.test(word)) {
+      only('日期', action !== '对位')
+      date = checkDate(word)
+    } else heroes.push(word)
+  }
+  if (lane && action === '英雄' && mode) throw new QueryError('分路详情没有分段筛选，请只指定分路或分段。')
+  const required = { 英雄: 1, 对比: 2, 对位: 2, 梯度: 0, 榜单: 0, 出装: 1, 战力: 1 }[action]
+  if (heroes.length !== required) throw new QueryError('请检查英雄数量和参数，用“王者 帮助”查看示例。')
+  return {
+    action,
+    heroes,
+    date,
+    lane,
+    mode: mode ?? settings.defaultMode,
+    metric: metric ?? '胜率',
+    area: area ?? 'Q区平均',
+    limit: limit ?? settings.limit,
+    includeLow
+  }
+}
+export type Input = NonNullable<ReturnType<typeof parseInput>>
+
+const clean = (s: string) =>
+  s
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s·()]/g, '')
+export interface Hero {
+  id: number
+  name: string
+  roles: string
+}
+export function resolveHero<T extends Hero>(query: string, heroes: T[], aliases: Settings['aliases']): T {
+  const key = clean(query)
+  if (!key) throw new QueryError('请提供英雄名称。')
+  const direct = heroes.find((h) => clean(h.name) === key)
+  if (direct) return direct
+  const alias = Object.entries(aliases).find(([name]) => clean(name) === key)?.[1] ?? names.get(key)
+  const target = clean(alias ?? key)
+  const exact = heroes.find((h) => clean(h.name) === target)
+  if (exact) return exact
+  const matches = heroes.filter((h) => {
+    const name = clean(h.name)
+    if (name.startsWith(target)) return true
+    if (!/^[a-z]+$/.test(target)) return false
+    const parts = pinyin(name, { type: 'array', toneType: 'none' })
+    return parts.join('') === target || parts.map((p) => p[0]).join('') === target
+  })
+  if (!matches.length) throw new QueryError('当前数据中找不到该英雄，请检查名称、分段或日期。')
+  if (matches.length > 1)
+    throw new QueryError(
+      '请选择完整英雄名：' +
+        matches
+          .slice(0, 8)
+          .map((h) => h.name)
+          .join('、')
+    )
+  return matches[0]
+}

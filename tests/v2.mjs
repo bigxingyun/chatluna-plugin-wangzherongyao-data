@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict'
+import { createRequire, registerHooks } from 'node:module'
+import { mkdtempSync, rmSync, existsSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const host = resolve(process.env.CHATLUNA_V2_DIR ?? '../v2-mirror-cordis4')
+const req = createRequire(join(host, 'package.json'))
+const load = (id) => import(pathToFileURL(req.resolve(id)))
+const plugin = process.env.WZRY_ENTRY
+  ? pathToFileURL(resolve(process.env.WZRY_ENTRY)).href
+  : new URL('../lib/index.js', import.meta.url).href
+
+// Type-only builds of the development host have no JS entry. Bundle the real service in memory.
+async function loadTools() {
+  if (existsSync(join(host, 'packages/tool/core/lib/index.js'))) return load('@chatluna/tool')
+  const entry = join(host, 'packages/tool/core/src/index.ts')
+  const { outputFiles } = await req('esbuild').build({
+    absWorkingDir: host,
+    entryPoints: [entry],
+    write: false,
+    platform: 'node',
+    format: 'esm',
+    packages: 'external',
+    bundle: true,
+    loader: { '.yml': 'text' },
+    plugins: [
+      {
+        name: 'v2-workspaces',
+        setup(build) {
+          build.onResolve({ filter: /^@chatluna\// }, ({ path }) => {
+            const [scope, name, ...sub] = path.split('/')
+            const dir = join(host, 'node_modules', scope, name)
+            if (!existsSync(dir)) return
+            const file = join(realpathSync(dir), 'src', sub.join('/') || 'index')
+            for (const suffix of ['.ts', '/index.ts']) if (existsSync(file + suffix)) return { path: file + suffix }
+          })
+        }
+      }
+    ]
+  })
+  const url = pathToFileURL(entry + '.test.mjs').href
+  const hooks = registerHooks({
+    resolve(spec, ctx, next) {
+      return spec === url ? { url, shortCircuit: true } : next(spec, ctx)
+    },
+    load(spec, ctx, next) {
+      return spec === url ? { format: 'module', source: outputFiles[0].text, shortCircuit: true } : next(spec, ctx)
+    }
+  })
+  try {
+    return await import(url)
+  } finally {
+    hooks.deregister()
+  }
+}
+
+const { Context } = await load('cordis')
+const { Session } = await load('@satorijs/core')
+const { default: Tools } = await loadTools()
+const ctx = new Context()
+const dir = mkdtempSync(join(tmpdir(), 'wzry-v2-'))
+const cwd = process.cwd()
+ctx.baseUrl = pathToFileURL(dir).href + '/'
+process.chdir(dir)
+const sent = []
+const bot = {
+  ctx,
+  platform: 'onebot',
+  selfId: '10000',
+  async sendMessage(channel, elements) {
+    sent.push([channel, elements.map((e) => e.attrs.content ?? e.toString()).join('')])
+    return ['m1']
+  }
+}
+async function dispatch(direct) {
+  const id = direct ? 'private' : 'group'
+  const session = new Session(bot, {
+    type: 'message',
+    selfId: bot.selfId,
+    platform: bot.platform,
+    user: { id: 'user' },
+    channel: { id, type: direct ? 1 : 0 },
+    ...(!direct && { guild: { id } }),
+    message: { id: 'msg-' + sent.length }
+  })
+  session.content = '/王者 小乔'
+  const previous = sent.length
+  await new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(Error('message timeout')), 5000)
+    const off = ctx.on('middleware', (current) => {
+      if (current.id !== session.id) return
+      clearTimeout(timer)
+      off()
+      done()
+    })
+    ctx.emit('message', session)
+  })
+  assert.equal(sent.length, previous + 1)
+  assert.equal(sent.at(-1)[0], id)
+  assert.match(sent.at(-1)[1], /小乔.*巅峰千强[\s\S]*47\.30%/)
+}
+const original = globalThis.fetch
+let calls = 0
+try {
+  globalThis.fetch = async (url) => {
+    assert.equal(url.pathname, '/api/herostats')
+    calls++
+    return Response.json([
+      { heroId: 106, heroName: '小乔', roles: '中路', winRate: 47.3, pickRate: 12.01, banRate: 2.39 }
+    ])
+  }
+  await ctx.plugin((await load('@cordisjs/plugin-logger')).default)
+  await ctx.plugin((await load('@cordisjs/plugin-loader')).default, { baseUrl: ctx.baseUrl })
+  await ctx.plugin((await load('@cordisjs/plugin-database')).default)
+  await ctx.plugin((await load('koishi')).default, { prefix: ['/'] })
+  const commands = () => ctx.$commander._commandList.map((c) => c.name).sort()
+  const baseline = commands()
+  const name = 'wangzherongyao_data'
+  for (let round = 0; round < 4; round++) {
+    if (round === 1) await ctx.plugin(Tools)
+    await ctx.loader.root.create({ id: 'wzry', name: plugin, config: round === 3 ? { aiTool: false } : {} })
+    await ctx.loader.await()
+    await ctx.loader.resolve('wzry').fiber.await()
+    assert.ok(commands().includes('王者'))
+    await dispatch(true)
+    await dispatch(false)
+    if (round === 1 || round === 2) {
+      const tool = ctx.tools.list().find((t) => t.name === name)
+      assert.equal(tool?.traits.effect, 'read')
+      const result = await ctx.tools.execute({ name, args: { query: '小乔' } })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.ok(sent.at(-1)[1].includes(result.value.rows[0]))
+      const off = ctx.on('chatluna/tool-authorize', () => ({ ok: false, reason: 'access denied' }))
+      const denied = await ctx.tools.execute({ name, args: { query: '小乔 全分段' } })
+      assert.equal(denied.error?.message, 'access denied')
+      off()
+    } else if (round === 3) assert.ok(!ctx.tools.list().some((t) => t.name === name))
+    assert.equal(calls, round + 1)
+    await ctx.loader.root.remove('wzry')
+    await ctx.loader.await()
+    assert.deepEqual(commands(), baseline)
+    if (round) assert.ok(!ctx.tools.list().some((t) => t.name === name))
+    console.log('Round', round + 1, 'passed')
+  }
+} finally {
+  globalThis.fetch = original
+  await ctx.fiber.dispose()
+  process.chdir(cwd)
+  rmSync(dir, { recursive: true, force: true })
+}

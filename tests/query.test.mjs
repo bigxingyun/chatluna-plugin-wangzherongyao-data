@@ -1,0 +1,204 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Config } from '../lib/index.js'
+import { Client } from '../lib/client.js'
+import { createQuery, render } from '../lib/query.js'
+import { beijing, modes } from '../lib/input.js'
+
+const sample = [
+  {
+    heroId: 106,
+    heroName: '小乔',
+    roles: '中路',
+    winRate: 47.3,
+    pickRate: 12.01,
+    banRate: 0.1,
+    kda: 3.02,
+    avgJoinGamePercent: 0.6397,
+    aqAreaTop10Power: 18117,
+    aqAreaTop100Power: 16122
+  },
+  { heroId: 312, heroName: '沈梦溪', roles: '中路', winRate: 49.3, pickRate: 0.4, banRate: 0 },
+  { heroId: 518, heroName: '马超', roles: '打野/对抗路', winRate: 53, pickRate: 2.5, banRate: 0 },
+  { heroId: 581, heroName: '元流之子(坦克)', roles: '游走', winRate: 51, pickRate: 8 },
+  { heroId: 582, heroName: '元流之子(法师)', roles: '中路', winRate: 50, pickRate: 3 }
+]
+const dir = sample.map(({ heroId: id, heroName: name, roles }) => ({ id, name, roles }))
+const json = (value) => Response.json(value)
+function setup(t, send, config = {}) {
+  const requests = []
+  const client = new Client(async (url, init) => {
+    requests.push(url)
+    return send ? send(url, init) : json(sample)
+  })
+  t.after(() => client.close())
+  const query = createQuery(client, Config(config))
+  return { client, requests, query, reply: async (input) => render(await query(input)) }
+}
+
+test('five modes, mixed units, pinyin, alias and exact zero', async (t) => {
+  const { reply, requests } = setup(t, undefined, { aliases: { 乔妹: '小乔' } })
+  for (const [mode, id] of Object.entries(modes)) {
+    const output = await reply('小乔 ' + mode)
+    assert.match(output, /47\.30%.*12\.01%.*0\.10%/)
+    assert.match(output, /63\.97%/)
+    assert.equal(requests.at(-1).searchParams.get('gameMode'), String(id))
+  }
+  for (const name of ['xq', 'XIAOQIAO', '乔妹']) assert.match(await reply(name), /小乔/)
+  assert.match(await reply('沈梦溪'), /禁用 0\.00%[\s\S]*出场率较低/)
+  assert.match(await reply('元流之子'), /坦克.*法师/)
+  assert.match(await reply('元流之子（法师）'), /禁用 暂无/)
+  assert.match(await reply('对比 小乔 沈梦溪'), /-2\.00 个百分点/)
+  assert.match(await reply('对比 乔妹 小乔'), /不同/)
+  assert.match(await reply('战力 小乔 安卓Q区'), /18117.*16122/)
+  assert.equal(requests.length, 5)
+})
+test('same snapshot across commands, tag filters, low picks and limits', async (t) => {
+  const { reply, requests } = setup(t)
+  const [a, b, c] = await Promise.all(['榜单 中路 胜率 前2', '胜率榜 上路', '禁用榜'].map(reply))
+  assert.doesNotMatch(a, /沈梦溪/)
+  assert.match(a, /元流.*\n2\. 小乔/)
+  assert.match(b, /马超/)
+  assert.match(c, /小乔.*0\.10%/)
+  assert.match(await reply('胜率榜 含低出场'), /沈梦溪/)
+  assert.equal(requests.length, 1)
+})
+test('check parameters before HTTP; never silently change filters', async (t) => {
+  const { reply, requests } = setup(t)
+  for (const input of [
+    '帮助',
+    '对位 小乔 沈梦溪 2026-01-01',
+    '小乔 2026-02-29',
+    '小乔 2099-01-01',
+    '小乔 中路 1350+',
+    '出装 小乔 全分段',
+    '梯度 前21',
+    '禁用榜 前0',
+    '小乔 千强 全分段',
+    '战力 小乔 未知区'
+  ]) {
+    assert.ok((await reply(input)).length)
+  }
+  assert.equal(requests.length, 0)
+})
+test('Beijing rollover, empty data fallback and explicit date', async (t) => {
+  assert.equal(beijing(1, Date.parse('2026-01-01T16:01Z')), '2026-01-01')
+  const { reply, requests } = setup(t, (url) => json(url.searchParams.get('date') === beijing(3) ? sample : []))
+  assert.ok((await reply('小乔')).includes(beijing(3)))
+  assert.equal(requests.length, 3)
+  assert.match(await reply('小乔 2020-01-01'), /2020-01-01 暂无/)
+  assert.equal(requests.length, 4)
+})
+test('tier scores and source flags', async (t) => {
+  const { reply } = setup(t, (url) =>
+    json({
+      queryDate: url.searchParams.get('date'),
+      tiers: [
+        {
+          heroName: '马超',
+          role: '打野/对抗路(次分路)',
+          tierInRole: 'T0',
+          highBan: true,
+          lowPick: true,
+          finalNormalizedTierScore: 90
+        }
+      ]
+    })
+  )
+  assert.match(await reply('梯度 对抗路'), /T0.*马超.*高禁用.*低出场[\s\S]*算法[\s\S]*\/tier/)
+})
+test('position code zero, independent role stats and build order', async (t) => {
+  const { reply, requests } = setup(t, (url) =>
+    json(
+      {
+        '/api/allheroes': dir,
+        '/api/herostats/combined': { positions: { 0: { pickRate: 5, winRate: 0 } } },
+        '/api/hero/equip': {
+          topFullBuilds: [{ build: [{ equipName: '鞋' }, { equipName: '剑' }], summonerSkill: { skillName: '闪现' } }]
+        }
+      }[url.pathname]
+    )
+  )
+  assert.match(await reply('马超 对抗路'), /胜率 0\.00%.*占比 5\.00%/)
+  assert.match(await reply('出装 马超 对抗路'), /鞋 → 剑[\s\S]*闪现/)
+  assert.equal(requests.at(-1).searchParams.get('position'), '0')
+})
+test('match uses total count, ratios, low sample note, no invented period', async (t) => {
+  const { reply, requests } = setup(t, (url) =>
+    json(
+      url.pathname === '/api/allheroes'
+        ? dir
+        : {
+            totalMatchesFound: 12,
+            camp1WinRate: 0.4806,
+            camp2WinRate: 0.5194,
+            matchIds: [{}],
+            heroComparisons: [{ team: 1, winRateDifference: -0.009 }]
+          }
+    )
+  )
+  assert.match(await reply('对位 小乔 沈梦溪'), /12 场[\s\S]*48\.06%.*-0\.90[\s\S]*51\.94%[\s\S]*不足 30/)
+  assert.equal(requests.at(-1).searchParams.get('camp1Heroes'), '{"1":106}')
+  assert.match(await reply('对位 马超 小乔'), /指定同一分路/)
+  assert.equal(requests.length, 2)
+})
+test('invalid response and untrusted tags never become messages or cache', async (t) => {
+  const { reply, requests } = setup(t, () => json([{ heroId: 1, heroName: '<img src="x"/>', winRate: 12 }]))
+  assert.match(await reply('小乔'), /格式/)
+  assert.doesNotMatch(await reply('胜率榜'), /<img/)
+  assert.equal(requests.length, 2)
+})
+test('upstream backoff and stale cache identity', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  let ok = true
+  const { reply, requests } = setup(t, () => (ok ? json(sample) : new Response(null, { status: 429 })))
+  await reply('小乔 2025-01-01')
+  ok = false
+  Date.now.mock.mockImplementation(() => now + 3600_001)
+  assert.match(await reply('小乔 2025-01-01'), /旧缓存/)
+  assert.match(await reply('小乔 2025-01-02'), /限流/)
+  assert.equal(requests.length, 2)
+})
+test('heavy endpoints share a two second interval', async (t) => {
+  const stamps = []
+  const { client } = setup(t, () => {
+    stamps.push(Date.now())
+    return json({})
+  })
+  await Promise.all(['hero/equip', 'match/find'].map((path) => client.get(path, {}, (x) => x)))
+  assert.ok(stamps[1] - stamps[0] >= 2000)
+})
+test('one cancelled caller cannot interrupt a shared fetch', async (t) => {
+  const gate = Promise.withResolvers()
+  const { query, requests } = setup(t, async () => {
+    await gate.promise
+    return json(sample)
+  })
+  const controller = new AbortController()
+  const a = query('小乔', controller.signal)
+  const b = query('小乔')
+  controller.abort()
+  await assert.rejects(a, { name: 'AbortError' })
+  gate.resolve()
+  assert.equal((await b).ok, true)
+  assert.equal(requests.length, 1)
+})
+test('queue cap, unload aborts pending and active work', async (t) => {
+  const { client, requests } = setup(
+    t,
+    (_, init) =>
+      new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+      })
+  )
+  const promises = Array.from({ length: 10 }, (_, id) => client.get('herostats', { id }, (v) => v))
+  const done = Promise.allSettled(promises)
+  await assert.rejects(
+    client.get('herostats', { id: 10 }, (v) => v),
+    /排队/
+  )
+  await client.close()
+  assert.ok((await done).every((r) => r.status === 'rejected' && r.reason.name === 'AbortError'))
+  assert.equal(requests.length, 1)
+})

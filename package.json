@@ -1,0 +1,71 @@
+{
+  "name": "chatluna-plugin-wangzherongyao-data",
+  "version": "0.1.0",
+  "description": "王者荣耀数据查询 · 英雄、对比、榜单、梯度、战力、出装和对位，支持 ChatLuna AI 工具",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bigxingyun/chatluna-plugin-wangzherongyao-data.git"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "chatluna-plugin",
+    "王者荣耀",
+    "天元之弈"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "lib",
+    "README.md",
+    "LICENSE"
+  ],
+  "cordis": {
+    "description": {
+      "zh": "王者荣耀数据查询 · 天元之弈",
+      "en": "Honor of Kings statistics from Tianyuan Zhiyi"
+    },
+    "service": {
+      "optional": [
+        "koishi",
+        "tools"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs",
+    "test:v2": "tsc -p tsconfig.json && node tests/v2.mjs",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "pinyin-pro": "^3.27.0",
+    "schemastery": "3.18.0"
+  },
+  "peerDependencies": {
+    "chatluna": "^2.0.0-alpha.0",
+    "cordis": "^4.0.0-rc.12"
+  },
+  "peerDependenciesMeta": {
+    "chatluna": {
+      "optional": true
+    },
+    "cordis": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.3"
+  }
+}
