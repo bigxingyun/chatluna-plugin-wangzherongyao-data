@@ -166,19 +166,22 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
     ['分均经济', h.economy]
   ].filter(([, n]) => n !== undefined)
   return {
-    bottom: detail.length ? 680 : 548,
+    bottom: detail.length ? 688 : 574,
     draw() {
       heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '), h)
       p.box(36, 275, 868, this.bottom - 275, 28, '#fbfdfd')
-      p.text('核心数据', 76, 318, 21, muted, true)
+      p.box(68, 315, 166, 166, 34, '#d8f6ef')
+      p.portrait(h, 76, 323, 150, 30)
+      p.text('英雄档案', 151, 514, 20, muted, true, 'center')
+      p.text('核心数据', 300, 298, 21, muted, true)
       const series = [
         ['胜率', h.winRate, teal],
         ['出场率', h.pickRate, blue],
         ['禁用率', h.banRate, coral]
       ] as const
       series.forEach(([label, value, color], i) => {
-        const x = 190 + i * 280,
-          y = 410,
+        const x = 388 + i * 214,
+          y = 408,
           c = p.ctx
         c.lineWidth = 13
         c.lineCap = 'round'
@@ -196,13 +199,13 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
         p.text(label, x, y + 66, 24, color, true, 'center')
       })
       if (!detail.length) return
-      p.box(72, 526, 796, 2, 0, line)
+      p.box(300, 526, 568, 2, 0, line)
       detail.forEach(([label, value], i) => {
-        const w = 800 / detail.length,
-          x = 70 + w * (i + 0.5)
-        if (i) p.box(x - w / 2, 564, 2, 76, 0, line)
-        p.text(String(label), x, 574, 23, muted, false, 'center')
-        p.text(String(value), x, 625, 35, ink, true, 'center', w - 20)
+        const w = 568 / detail.length,
+          x = 300 + w * (i + 0.5)
+        if (i) p.box(x - w / 2, 560, 2, 76, 0, line)
+        p.text(String(label), x, 570, 21, muted, false, 'center')
+        p.text(String(value), x, 620, 32, ink, true, 'center', w - 20)
       })
     }
   }
@@ -246,19 +249,22 @@ function rankingPanel(p: Paint, title: string, entries: Rank[]) {
       entries.forEach((entry, i) => {
         const y = 270 + i * 95
         if (i) p.box(70, y - 48, 800, 1, 0, line)
-        p.text(String(i + 1).padStart(2, '0'), 70, y, 26, i < 3 ? teal : muted, true)
-        p.portrait(entry, 135, y - 32, 64, 17)
-        p.text(entry.name, 222, y - 15, 28, ink, true, 'left', 350)
-        p.text(entry.role, 222, y + 20, 21, muted, false, 'left', 350)
+        const rankTone = i === 0 ? '#d5a62a' : i === 1 ? '#71859a' : i === 2 ? '#b36b43' : muted
+        if (i < 3) p.box(62, y - 31, 58, 62, 18, i === 0 ? '#fff4cf' : i === 1 ? '#edf2f6' : '#f8e8df')
+        p.text(String(i + 1).padStart(2, '0'), 91, y, 25, rankTone, true, 'center', 52)
+        p.portrait(entry, 145, y - 34, 68, 18)
+        p.text(entry.name, 238, y - 16, 29, ink, true, 'left', 300)
+        p.text(entry.role, 238, y + 19, 20, muted, false, 'left', 300)
         if (entry.tier) {
           const flag = [entry.banned && '高禁用', entry.low && '低出场'].filter(Boolean).join(' · ')
-          p.text(flag, 748, y, 22, coral, true, 'right', 164)
+          p.text(flag, 650, y, 20, coral, true, 'right', 156)
           const top = entry.tier.startsWith('T0')
-          p.box(768, y - 26, 108, 52, 14, top ? '#c6f4e9' : '#e1ebfd')
-          p.text(entry.tier, 822, y + 1, 28, top ? teal : blue, true, 'center', 90)
+          p.box(764, y - 26, 108, 52, 14, top ? '#c6f4e9' : '#e1ebfd')
+          p.text(entry.tier, 818, y + 1, 28, top ? teal : blue, true, 'center', 90)
         } else if (entry.rate !== undefined) {
-          p.bar(575, y - 6, 154, entry.rate, i < 3 ? teal : blue)
-          p.text(percent(entry.rate), 868, y, 29, ink, true, 'right', 130)
+          p.bar(570, y - 6, 170, entry.rate, i < 3 ? teal : blue)
+          p.box(754, y - 27, 118, 54, 15, i < 3 ? '#e5f7f2' : '#edf2fc')
+          p.text(percent(entry.rate), 813, y, 27, i < 3 ? teal : ink, true, 'center', 108)
         }
       })
     }
@@ -276,9 +282,12 @@ function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare'
         const x = i ? 685 : 255
         p.box(x - 68, 175, 136, 136, 36, i ? '#ffae8f' : aqua)
         p.portrait(h, x - 64, 179, 128, 32)
-        p.text(h.name, x, 354, 35, ink, true, 'center', 385)
       })
       p.text('VS', 470, 251, 45, aqua, true, 'center')
+      p.box(36, 311, 398, 82, 20, '#dff6f0')
+      p.box(504, 311, 400, 82, 20, '#ffebe5')
+      p.text(layout.heroes[0].name, 235, 351, 31, teal, true, 'center', 350)
+      p.text(layout.heroes[1].name, 704, 351, 31, coral, true, 'center', 350)
       p.box(36, 410, 868, this.bottom - 410, 28, paper)
       if (match) {
         const [a, b] = layout.sides
