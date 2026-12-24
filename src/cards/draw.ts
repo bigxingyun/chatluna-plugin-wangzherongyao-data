@@ -190,28 +190,17 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
       p.text(h.roles || '全分路', 151, 555, 18, teal, true, 'center', 148)
       p.text('核心数据', 300, 298, 21, muted, true)
       const series = [
-        ['胜率', h.winRate, teal],
-        ['出场率', h.pickRate, blue],
-        ['禁用率', h.banRate, coral]
+        ['胜率', h.winRate, teal, '#e4f7f1'],
+        ['出场率', h.pickRate, blue, '#eaf1ff'],
+        ['禁用率', h.banRate, coral, '#ffede8']
       ] as const
-      series.forEach(([label, value, color], i) => {
-        const x = 388 + i * 214,
-          y = 408,
-          c = p.ctx
-        c.lineWidth = 13
-        c.lineCap = 'round'
-        for (const [rate, stroke] of [
-          [100, line],
-          [value, color]
-        ] as const) {
-          if (!rate) continue
-          c.strokeStyle = stroke
-          c.beginPath()
-          c.arc(x, y, 92, Math.PI * 0.77, Math.PI * (0.77 + (1.46 * rate) / 100))
-          c.stroke()
-        }
-        p.text(percent(value), x, y, 42, ink, true, 'center', 159)
-        p.text(label, x, y + 66, 24, color, true, 'center')
+      series.forEach(([label, value, color, tint], i) => {
+        const x = 300 + i * 190
+        p.box(x, 330, 170, 170, 20, tint)
+        p.box(x, 330, 170, 6, 3, color)
+        p.text(label, x + 85, 365, 23, color, true, 'center', 140)
+        p.text(percent(value), x + 85, 418, 38, ink, true, 'center', 150)
+        p.bar(x + 20, 468, 130, value ?? 0, color)
       })
       if (!detail.length) return
       p.box(300, 526, 568, 2, 0, line)
