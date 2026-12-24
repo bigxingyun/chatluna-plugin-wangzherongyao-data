@@ -69,6 +69,7 @@ test('all layouts produce decodable PNG including 20 rows and no icons', async (
   })
   for (const text of [
     '小乔',
+    '变化 小乔',
     '对比 元流之子(法师) 小乔',
     '出装 小乔',
     '对位 小乔 沈梦溪 中路',
@@ -88,6 +89,19 @@ test('all layouts produce decodable PNG including 20 rows and no icons', async (
     if (text.startsWith('出装')) assert.equal(answer.card.items[5].name, '装备6')
   }
   assert.equal(globalThis.fetch.mock.callCount(), 0)
+})
+test('change rankings render twenty dated rows with missing metrics excluded', async (t) => {
+  const client = new Client(async (url) => Response.json(Array.from({ length: 21 }, (_, i) => ({
+    heroId: i + 1, heroName: '元流之子(射手)', pickRate: 5,
+    winRate: url.searchParams.get('date') === '2025-01-01' ? (i ? 49 : null) : 51
+  }))))
+  const cards = new Cards(false)
+  t.after(() => Promise.all([client.close(), cards.close()]))
+  const result = await createQuery(client, Config({}))('涨幅榜 前20 2025-01-01 2025-01-02')
+  assert.equal(result.card.kind, 'changes')
+  assert.equal(result.card.entries.length, 20)
+  const img = await loadImage(await cards.render(result))
+  assert.ok(img.height > 2000 && img.height <= 3100)
 })
 test('restrict remote requests, deduplicate, downsize and cache', async (t) => {
   const bytes = createCanvas(666, 666).toBuffer('image/png')

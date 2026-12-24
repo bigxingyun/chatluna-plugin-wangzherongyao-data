@@ -129,7 +129,8 @@ function frame(p: Paint, a: Success, height: number, foot: number, notes: string
   c.restore()
   p.text('王者荣耀', 95, 51, 26, paper, true)
   p.text('／  ' + a.action + (a.action === 'BP' ? ' 分析' : a.action === '榜单' ? '' : '数据'), 217, 51, 23, aqua, true)
-  p.text(a.date?.replaceAll('-', '  /  ') ?? '站点默认周期', 894, 51, 23, pale, true, 'right')
+  const period = a.startDate ? a.startDate + ' → ' + a.date : a.date?.replaceAll('-', '  /  ')
+  p.text(period ?? '站点默认周期', 894, 51, 23, pale, true, 'right')
   p.box(44, 86, 852, 1, 0, '#ffffff2e')
   notes.forEach((s, i) => p.text(s, 48, foot + 32 + i * 32, 21, pale))
   p.text(a.source, 48, height - 36, 23, aqua, true)
@@ -317,6 +318,32 @@ function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare'
   }
 }
 
+function changesPanel(p: Paint, layout: Extract<Layout, { kind: 'changes' }>, title: string) {
+  const ranked = !layout.hero
+  return {
+    bottom: 302 + layout.entries.length * 86,
+    draw() {
+      p.text(title, 48, 150, 42, paper, true, 'left', 842)
+      p.box(36, 213, 868, this.bottom - 213, 28, paper)
+      p.text(ranked ? '英雄' : '指标', 72, 256, 24, muted, true)
+      p.text(layout.startDate, 495, 256, 23, muted, true, 'right')
+      p.text(layout.endDate, 680, 256, 23, muted, true, 'right')
+      p.text('变化（百分点）', 876, 256, 22, muted, true, 'right')
+      layout.entries.forEach(({ label, before, after, deltaPoints }, i) => {
+        const y = 338 + 86 * i
+        p.box(70, y - 43, 800, 1, 0, line)
+        if (ranked) p.text(String(i + 1).padStart(2, '0'), 70, y, 23, muted, true)
+        p.text(label, ranked ? 119 : 72, y, 27, ink, true, 'left', 226)
+        p.text(percent(before), 495, y, 28, muted, false, 'right')
+        p.text(percent(after), 680, y, 28, ink, true, 'right')
+        const tone = !deltaPoints ? muted : deltaPoints > 0 ? teal : coral
+        p.box(726, y - 25, 144, 50, 14, !deltaPoints ? line : deltaPoints > 0 ? '#d6f5ed' : '#ffe7df')
+        p.text(deltaPoints == null ? '暂无' : sign(deltaPoints), 798, y, 28, tone, true, 'center', 132)
+      })
+    }
+  }
+}
+
 function panel(p: Paint, a: Success) {
   const card = a.card
   switch (card?.kind) {
@@ -326,6 +353,8 @@ function panel(p: Paint, a: Success) {
       return buildPanel(p, card, a.title)
     case 'ranking':
       return rankingPanel(p, a.title, card.entries)
+    case 'changes':
+      return changesPanel(p, card, a.title)
     case 'compare':
     case 'match':
       return duelPanel(p, card, a.title)

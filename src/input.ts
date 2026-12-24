@@ -8,6 +8,9 @@ export const areas = { Q区平均: 'q', 安卓Q区: 'aq', 苹果Q区: 'iq', 安�
 const requiredHeroes = {
   英雄: 1,
   对比: 2,
+  变化: 1,
+  涨幅榜: 0,
+  跌幅榜: 0,
   榜单: 0,
   梯度: 0,
   战力: 1,
@@ -78,6 +81,8 @@ export const help = [
   '王者荣耀数据查询 · 天元之弈',
   '王者 小乔  /  王者 英雄 小乔 中路',
   '王者 对比 小乔 沈梦溪 1350+',
+  '王者 变化 小乔  /  王者 涨幅榜 中路 胜率 前5  /  王者 跌幅榜 出场率',
+  '变化和涨跌榜默认与 7 天前比较，可指定结束日，或依次填写起止日期。',
   '王者 榜单 打野 胜率 前5  /  王者 禁用榜',
   '王者 梯度 发育路  /  王者 战力 小乔 安卓Q区',
   '战力区服：' + Object.keys(areas).join('、'),
@@ -85,8 +90,8 @@ export const help = [
   '王者 克制 小乔（谁克制她） / 王者 优势 小乔（她好打谁）',
   '王者 搭配 马超 对抗路 队友游走 前3',
   '王者 BP 小乔  /  王者 全局',
-  '英雄、对比、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
-  '对位、克制、优势、搭配使用站点默认周期，其他查询可加 YYYY-MM-DD。支持拼音、首字母和别名。'
+  '英雄、对比、变化、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
+  '对位、克制、优势、搭配使用站点默认周期，其他查询可加 YYYY-MM-DD、昨天或前天。支持拼音、首字母和别名。'
 ].join('\n')
 
 export function beijing(daysAgo = 0, now = Date.now()) {
@@ -122,6 +127,10 @@ export function parseInput(text: string, settings: Settings) {
   const verb = tokens[0].toUpperCase()
   const action = has(requiredHeroes, verb) ? verb : '英雄'
   if (verb === action) tokens.shift()
+  const ranking = action === '榜单' || action === '涨幅榜' || action === '跌幅榜'
+  const changes = action === '变化' || action === '涨幅榜' || action === '跌幅榜'
+  const now = Date.now()
+  let startDate: string | undefined
 
   const heroes: string[] = []
   let mode: Mode | undefined, lane: Lane | undefined, partner: Lane | undefined, date: string | undefined
@@ -137,7 +146,7 @@ export function parseInput(text: string, settings: Settings) {
   for (const token of tokens) {
     const word = synonyms.get(token) ?? token
     if (has(modes, word)) {
-      only('分段', ['英雄', '对比', '榜单'].includes(action))
+      only('分段', ranking || ['英雄', '对比', '变化'].includes(action))
       mode = word
     } else if (word.startsWith('队友')) {
       only('队友分路', action === '搭配')
@@ -145,24 +154,28 @@ export function parseInput(text: string, settings: Settings) {
       if (!has(lanes, role)) throw new QueryError('请填写队友分路，例如“队友游走”。')
       partner = role
     } else if (has(lanes, word)) {
-      only('分路', isRelation(action) || ['英雄', '榜单', '梯度', '对位', '出装'].includes(action))
+      only('分路', ranking || isRelation(action) || ['英雄', '梯度', '对位', '出装'].includes(action))
       lane = word
     } else if (has(metrics, word)) {
-      only('排序指标', action === '榜单')
+      only('排序指标', ranking)
       metric = word
     } else if (has(areas, word)) {
       only('区服', action === '战力')
       area = word
     } else if (/^前\d+$/.test(word)) {
-      only('条数', isRelation(action) || action === '榜单' || action === '梯度')
+      only('条数', ranking || isRelation(action) || action === '梯度')
       limit = Number(word.slice(1))
       if (limit < 1 || limit > 20) throw new QueryError('榜单条数范围为 1–20。')
     } else if (word === '含低出场') {
-      only('低出场选项', action === '榜单')
+      only('低出场选项', ranking)
       includeLow = true
-    } else if (/^\d{4}[-/]|^\d{8}$/.test(word)) {
-      only('日期', action !== '对位' && !isRelation(action))
-      date = checkDate(word)
+    } else if (/^\d{4}[-/]|^\d{8}$/.test(word) || word === '昨天' || word === '前天') {
+      if (changes && date) {
+        if (startDate) throw new QueryError('最多指定两个日期，请依次填写起始日和结束日。')
+        startDate = date
+      } else only('日期', action !== '对位' && !isRelation(action))
+      date = word === '昨天' ? beijing(1, now) : word === '前天' ? beijing(2, now) : checkDate(word)
+      if (startDate && startDate >= date) throw new QueryError('起始日必须早于结束日，请按时间先后填写。')
     } else heroes.push(word)
   }
   if (lane && action === '英雄' && mode) throw new QueryError('分路详情没有分段筛选，请只指定分路或分段。')
@@ -170,6 +183,7 @@ export function parseInput(text: string, settings: Settings) {
   return {
     action,
     heroes,
+    startDate,
     date,
     lane,
     partner,

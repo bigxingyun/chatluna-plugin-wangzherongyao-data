@@ -1,6 +1,7 @@
 import type { Hero } from '../input.js'
 import type { Stat } from '../data.js'
 import type { Answer } from '../query.js'
+import type { compareDates } from '../changes.js'
 
 export interface Portrait {
   name: string
@@ -17,6 +18,7 @@ export type Layout =
   | { kind: 'hero'; hero: Stat; mode: string }
   | { kind: 'build'; hero: Hero; items: Portrait[]; complete: boolean; skill?: string; skillIcon?: string }
   | { kind: 'ranking'; entries: Rank[] }
+  | ({ kind: 'changes' } & ReturnType<typeof compareDates>['statistics'])
   | {
       kind: 'match'
       heroes: [Hero, Hero]

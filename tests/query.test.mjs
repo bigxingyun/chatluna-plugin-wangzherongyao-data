@@ -286,14 +286,36 @@ test('upstream backoff and stale cache identity', async (t) => {
   assert.match(await reply('小乔 2025-01-02'), /限流/)
   assert.equal(requests.length, 2)
 })
-test('heavy endpoints share a two second interval', async (t) => {
+test('heavy endpoints share a two second interval without blocking normal queries', async (t) => {
   const stamps = []
-  const { client } = setup(t, () => {
+  const { client, requests } = setup(t, () => {
     stamps.push(Date.now())
     return json({})
   })
-  await Promise.all(['hero/equip', 'match/find'].map((path) => client.get(path, {}, (x) => x)))
-  assert.ok(stamps[1] - stamps[0] >= 2000)
+  const get = (path) => client.get(path, {}, (x) => x)
+  await get('hero/equip')
+  const heavy = get('match/find')
+  await new Promise((resolve) => setImmediate(resolve))
+  await Promise.all([heavy, get('herostats')])
+  assert.deepEqual(requests.map((r) => r.pathname), ['/api/hero/equip', '/api/herostats', '/api/match/find'])
+  assert.ok(stamps[2] - stamps[0] >= 2000)
+})
+test('a blocked site never serves an expired empty day as evidence of no data', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { reply } = setup(t, () => Date.now() === now ? json([]) : new Response(null, { status: 503 }))
+  assert.match(await reply('小乔 2025-01-01'), /暂无/)
+  Date.now.mock.mockImplementation(() => now + 60001)
+  assert.match(await reply('小乔 2025-01-01'), /限流或维护/)
+})
+test('unloading during the shared cooldown cancels queued requests', async (t) => {
+  const { client, requests } = setup(t)
+  await client.get('hero/equip', {}, (v) => v)
+  const pending = assert.rejects(client.get('match/find', {}, (v) => v), { name: 'AbortError' })
+  await new Promise((resolve) => setImmediate(resolve))
+  await client.close()
+  await pending
+  assert.equal(requests.length, 1)
 })
 test('one cancelled caller cannot interrupt a shared fetch', async (t) => {
   const gate = Promise.withResolvers()
@@ -309,6 +331,80 @@ test('one cancelled caller cannot interrupt a shared fetch', async (t) => {
   gate.resolve()
   assert.equal((await b).ok, true)
   assert.equal(requests.length, 1)
+})
+
+const history = [
+  { ...sample[2], winRate: 48, pickRate: 2.49 },
+  { ...sample[0], heroName: '旧称', winRate: 46.2, pickRate: 14, banRate: 0 },
+  { ...sample[1], winRate: 41, pickRate: 8 },
+  { ...sample[4], winRate: 48, pickRate: 4, banRate: 1 }
+]
+
+test('changes compare by stable IDs and share both snapshots across charts and hero lookups', async (t) => {
+  const { query, reply, requests } = setup(t, (url) =>
+    json(url.searchParams.get('date') === '2025-12-25' ? history : sample)
+  )
+  const [hero, up, down] = await Promise.all([
+    query('变化 xq 2026-01-01'),
+    reply('涨幅榜 中路 2025-12-25 2026-01-01'),
+    reply('跌幅榜 出场率 前1 2026-01-01')
+  ])
+  assert.equal(hero.statistics.startDate, '2025-12-25')
+  assert.equal(hero.statistics.endDate, '2026-01-01')
+  assert.equal(hero.statistics.entries[0].deltaPoints, 1.1)
+  assert.match(render(hero), /禁用率.*0\.00% → 0\.10%.*\+0\.10 个百分点/)
+  assert.match(up, /1\. 元流之子.*\+2\.00.*\n2\. 小乔.*\+1\.10/)
+  assert.doesNotMatch(up, /沈梦溪|马超|坦克/)
+  assert.match(down, /1\. 小乔.*-1\.99/)
+  assert.doesNotMatch(down, /\n2\./)
+  assert.match(await reply('涨幅榜 含低出场 2026-01-01'), /1\. 沈梦溪.*\n2\. 马超/)
+  assert.match(await reply('涨幅榜 打野 2026-01-01'), /暂无符合/)
+  assert.match(await reply('变化 元流之子(法师) 2026-01-01'), /1\.00% → 暂无（差值暂无）/)
+  assert.match(await reply('变化 元流之子(坦克) 2026-01-01'), /没有元流之子/)
+  await reply('小乔 2026-01-01')
+  assert.deepEqual(requests.map((r) => r.searchParams.get('date')), ['2026-01-01', '2025-12-25'])
+})
+test('comparison dates follow the actual last available day and never shift explicit dates', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-03-01T16:05:00Z'))
+  const { reply, requests } = setup(t, (url) => {
+    assert.equal(url.searchParams.get('gameMode'), '3')
+    return json(url.searchParams.get('date') === '2026-02-28' ? sample : [])
+  })
+  assert.match(await reply('变化 小乔 1350+'), /2026-02-21 暂无/)
+  assert.match(await reply('变化 小乔 昨天 1350+'), /2026-03-01 暂无/)
+  assert.match(await reply('变化 小乔 2026-02-01 前天 1350+'), /2026-02-01 暂无/)
+  assert.deepEqual(requests.map((r) => r.searchParams.get('date')), ['2026-03-01', '2026-02-28', '2026-02-21', '2026-02-01'])
+})
+test('stale history flags identify the correct date and respect the global cooldown', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { query, reply, requests } = setup(t, (url) => {
+    if (Date.now() !== now) return new Response(null, { status: 429 })
+    return json(url.searchParams.get('date') === '2025-12-25' ? history : sample)
+  })
+  await query('变化 小乔 2026-01-01')
+  Date.now.mock.mockImplementation(() => now + 3600_001)
+  const text = await reply('变化 小乔 2026-01-01')
+  assert.match(text, /2025-12-25 .*旧缓存/)
+  assert.match(text, /2026-01-01 .*旧缓存/)
+  assert.match(text, /\+1\.10 个百分点/)
+  assert.equal(requests.length, 3)
+})
+test('reject contradictory history filters before fetching', async (t) => {
+  const { query, requests } = setup(t)
+  for (const text of [
+    '变化 小乔 昨天 前天',
+    '涨幅榜 昨天 昨天',
+    '跌幅榜 2020-01-01 前天 昨天',
+    '变化 小乔 中路',
+    '变化 小乔 前2',
+    '对位 小乔 小乔 昨天',
+    '胜率榜 前天 昨天',
+    '涨幅榜 胜率 禁用率'
+  ]) {
+    assert.equal((await query(text)).ok, false, text)
+  }
+  assert.equal(requests.length, 0)
 })
 test('queue cap, unload aborts pending and active work', async (t) => {
   const { client, requests } = setup(

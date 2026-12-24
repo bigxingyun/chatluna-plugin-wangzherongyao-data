@@ -4,7 +4,7 @@ export const origin = 'https://pvp.mcxssg.net'
 export class QueryError extends Error {}
 export const invalid = () => new QueryError('站点数据格式已变化，暂时无法解析。')
 
-type Cached = { value: unknown; time: number; expires: number }
+type Cached = { value: unknown; time: number; expires: number; empty: boolean }
 type Pending = { controller: AbortController; users: number; promise: Promise<Snapshot> }
 type Snapshot = { value: unknown; stale?: number }
 type Transport = (url: URL, init: RequestInit) => Promise<Response>
@@ -27,6 +27,7 @@ export class Client {
   private cache = new Map<string, Cached>()
   private pending = new Map<string, Pending>()
   private tail = Promise.resolve()
+  private heavyTail = Promise.resolve()
   private stop = new AbortController()
   private nextHeavy = 0
   private blockedUntil = 0
@@ -35,7 +36,8 @@ export class Client {
 
   async close() {
     this.stop.abort()
-    await this.tail
+    await Promise.allSettled([...this.pending.values()].map((task) => task.promise))
+    await Promise.all([this.tail, this.heavyTail])
     this.cache.clear()
   }
 
@@ -59,10 +61,10 @@ export class Client {
       if (this.pending.size >= 10) throw new QueryError('查询排队已满，请稍后再试。')
       const controller = new AbortController()
       const stop = AbortSignal.any([this.stop.signal, controller.signal])
-      const promise = this.tail.then(async (): Promise<Snapshot> => {
+      const promise = (async (): Promise<Snapshot> => {
         try {
           stop.throwIfAborted()
-          const value = await this.request(url, path, stop)
+          const value = await this.schedule(url, path, stop)
           stop.throwIfAborted()
           const parsed = parse(value)
           // Empty daily results should be checked again soon after the site's update.
@@ -70,20 +72,16 @@ export class Client {
           const time = Date.now()
           this.cache.delete(key)
           if (this.cache.size >= 128) this.cache.delete(this.cache.keys().next().value!)
-          this.cache.set(key, { value, time, expires: time + (empty ? 60_000 : lifetimes[path]) })
+          this.cache.set(key, { value, time, empty, expires: time + (empty ? 60_000 : lifetimes[path]) })
           return { value }
         } catch (error) {
           stop.throwIfAborted()
-          if (old && Date.now() - old.expires < 6 * hour) return { value: old.value, stale: old.time }
+          if (old && !old.empty && Date.now() - old.expires < 6 * hour) return { value: old.value, stale: old.time }
           throw error
         } finally {
           if (this.pending.get(key)?.controller === controller) this.pending.delete(key)
         }
-      })
-      this.tail = promise.then(
-        () => {},
-        () => {}
-      )
+      })()
       task = { controller, users: 0, promise }
       this.pending.set(key, task)
     }
@@ -107,12 +105,31 @@ export class Client {
     }
   }
 
-  private async request(url: URL, path: Endpoint, signal: AbortSignal) {
-    if (Date.now() < this.blockedUntil) throw new QueryError('数据站正在限流或维护，请稍后再试。')
-    if (path === 'hero/equip' || path === 'match/find') {
-      while (this.nextHeavy > Date.now()) await wait(this.nextHeavy - Date.now(), undefined, { signal })
-      this.nextHeavy = Date.now() + 2000
+  private schedule(url: URL, path: Endpoint, signal: AbortSignal) {
+    const heavy = path === 'hero/equip' || path === 'match/find'
+    const enqueue = () => {
+      const request = this.tail.then(() => {
+        signal.throwIfAborted()
+        if (Date.now() < this.blockedUntil) throw new QueryError('数据站正在限流或维护，请稍后再试。')
+        if (heavy) this.nextHeavy = Date.now() + 2000
+        return this.request(url, path, signal)
+      })
+      this.tail = request.then(() => {}, () => {})
+      return request
     }
+    if (!heavy) return enqueue()
+    // Wait outside the shared HTTP queue so other endpoints can use the cooldown.
+    const request = this.heavyTail.then(async () => {
+      signal.throwIfAborted()
+      while (this.nextHeavy > Date.now() && this.blockedUntil <= Date.now())
+        await wait(this.nextHeavy - Date.now(), undefined, { signal })
+      return enqueue()
+    })
+    this.heavyTail = request.then(() => {}, () => {})
+    return request
+  }
+
+  private async request(url: URL, path: Endpoint, signal: AbortSignal) {
     const timeout = AbortSignal.timeout(10_000)
     try {
       const response = await this.send(url, {

@@ -1,6 +1,7 @@
 import { Client, origin, QueryError } from './client.js'
 import { bp, builds, directory, globalStats, matchup, positions, stats, tiers, type Stat } from './data.js'
 import { relationBoard } from './relations.js'
+import { compareDates } from './changes.js'
 import type { Layout } from './cards/model.js'
 import {
   areas,
@@ -21,6 +22,9 @@ const pct = (n?: number) => (n === undefined ? '暂无' : n.toFixed(2) + '%')
 const diff = (n?: number) => (n === undefined ? '暂无' : (n > 0 ? '+' : '') + n.toFixed(2) + ' 个百分点')
 const scopeNote = '千强胜率按版本累计，样本含较低分段。'
 type Snapshot<T> = { data: T; stale?: number }
+type Statistics =
+  | ReturnType<typeof compareDates>['statistics']
+  | Awaited<ReturnType<typeof relationBoard>>['statistics']
 
 async function daily<T>(q: Input, get: (date: string) => Promise<Snapshot<T>>) {
   const now = Date.now()
@@ -63,20 +67,22 @@ export function createQuery(client: Client, settings: Settings) {
     const notes: string[] = []
     const select = <T extends Hero>(heroes: T[]) =>
       different(q.heroes.map((name) => resolveHero(name, heroes, settings.aliases)))
-    function stale(time?: number) {
+    function stale(time?: number, date?: string) {
       if (time !== undefined)
         notes.push(
-          '站点暂不可用，使用旧缓存（北京时间 ' +
+          (date ? date + ' ' : '') + '站点暂不可用，使用旧缓存（北京时间 ' +
             new Date(time + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') +
             '）。'
         )
     }
-    function result(title: string, rows: string[], date?: string, page = 'heroes', card?: Layout) {
+    function result(title: string, rows: string[], date?: string, page = 'heroes', card?: Layout, statistics?: Statistics) {
       return {
         ok: true as const,
         action: q.action,
         title,
         ...(date ? { date } : {}),
+        ...(statistics ? { statistics } : {}),
+        ...(statistics && 'startDate' in statistics ? { startDate: statistics.startDate } : {}),
         rows,
         card,
         notes,
@@ -126,7 +132,7 @@ export function createQuery(client: Client, settings: Settings) {
         const board = await relationBoard(client, a, q.action, q, settings.minMatches, signal)
         stale(board.stale)
         notes.push(...board.notes)
-        return { ...result(board.title, board.rows, undefined, 'battle'), statistics: board.statistics }
+        return result(board.title, board.rows, undefined, 'battle', undefined, board.statistics)
       }
       if (q.action === 'BP') {
         const snap = await daily(q, (date) =>
@@ -217,9 +223,24 @@ export function createQuery(client: Client, settings: Settings) {
     }
 
     const mode = q.action === '战力' ? '全分段' : q.mode
-    const snap = await daily(q, (date) => client.get('herostats', { date, gameMode: modes[mode] }, stats, signal))
-    stale(snap.stale)
+    const getStats = (date: string) => client.get('herostats', { date, gameMode: modes[mode] }, stats, signal)
+    const snap = await daily(q, getStats)
+    stale(snap.stale, snap.date)
     if (mode === '巅峰千强') notes.push(scopeNote)
+    if (q.action === '变化' || q.action === '涨幅榜' || q.action === '跌幅榜') {
+      const hero = q.action === '变化' ? select(snap.data)[0] : undefined
+      const start = q.startDate ?? beijing(7, Date.parse(snap.date))
+      const earlier = await getStats(start)
+      if (!earlier.data.length) throw new QueryError(start + ' 暂无数据，无法比较。')
+      stale(earlier.stale, start)
+      const changes = compareDates(q, start, snap.date, earlier.data, snap.data, hero)
+      notes.push(...changes.notes)
+      const { title, rows, statistics } = changes
+      const card: Layout | undefined = statistics.entries.length
+        ? { kind: 'changes', ...statistics }
+        : undefined
+      return result(title, rows, snap.date, 'heroes', card, statistics)
+    }
     if (q.action === '榜单') {
       const { rows, entries } = board(q, snap.data, notes)
       return result([mode, q.lane, q.metric + '榜'].filter(Boolean).join(' · '), rows, snap.date, 'heroes', {
@@ -283,7 +304,7 @@ export type Answer = Awaited<ReturnType<ReturnType<typeof createQuery>>>
 export function render(answer: Answer) {
   if (!answer.ok) return answer.message
   return [
-    answer.title + (answer.date ? '｜' + answer.date : ''),
+    answer.title + (answer.date ? '｜' + [answer.startDate, answer.date].filter(Boolean).join(' → ') : ''),
     ...answer.rows,
     ...answer.notes,
     '来源：' + answer.source + ' ' + answer.url
