@@ -12,20 +12,25 @@ export class Cards {
   private stop = new AbortController()
   private active = new Set<Promise<Buffer>>()
   private icons?: Icons
-  constructor(private loadIcons: boolean) {}
+  constructor(private loadIcons: boolean, private warn?: (reason: string) => void) {}
 
   async render(answer: Success) {
     this.stop.signal.throwIfAborted()
-    if (this.active.size >= 2) return
+    if (this.active.size >= 2) {
+      this.warn?.('已有两张卡片正在生成')
+      return
+    }
     const promise = this.generate(answer)
     this.active.add(promise)
     try {
       const png = await promise
       this.stop.signal.throwIfAborted()
       return png
-    } catch {
+    } catch (error) {
       this.stop.signal.throwIfAborted()
-      // Optional native renderer, font or layout unavailable. Let the command use its text result.
+      const message = error instanceof Error ? error.message : ''
+      this.warn?.(/^(未检测到中文字体|Card label too wide|Card too tall|Too many items)/.test(message)
+        ? message : '请检查 @napi-rs/canvas、平台原生依赖和 image-size')
       return undefined
     } finally {
       this.active.delete(promise)

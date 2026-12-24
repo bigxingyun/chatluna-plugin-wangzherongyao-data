@@ -5,7 +5,7 @@ import { createQuery, render } from './query.js'
 import { Cards, outputMode } from './cards/index.js'
 
 export const name = 'wangzherongyao-data'
-export const inject = { optional: ['koishi', 'tools'] }
+export const inject = { optional: ['koishi', 'tools', 'chatluna_storage'] }
 export type Config = Settings
 export const Config: Schema<Config> = Schema.object({
   replyMode: Schema.union(['text', 'image']).default('text').description('指令默认回复格式，text 文字或 image 图片'),
@@ -25,6 +25,7 @@ const toolArgs = Schema.object({
 
 // Only the native host provides these services. No framework copy is bundled.
 interface Host {
+  logger?: { warn(message: string): void }
   effect(setup: () => () => Promise<void>): void
   inject(keys: string[], apply: (ctx: Host) => void): void
   get?<T>(service: string): T | undefined
@@ -33,7 +34,7 @@ interface Host {
     description: string,
     options: { owner: string }
   ): {
-    action(handler: (argv: unknown, input?: string) => Promise<string | undefined>): void
+    action(handler: (argv: { session?: { platform?: string } }, input?: string) => Promise<string | undefined>): void
   }
   tools: {
     define(def: {
@@ -54,8 +55,9 @@ interface ImageStorage {
   ): Promise<{ id: string }>
 }
 
-async function imageSource(ctx: Host, png: Buffer): Promise<string> {
-  const storage = ctx.get?.<ImageStorage>('chatluna_storage')
+async function imageSource(ctx: Host, png: Buffer, platform?: string): Promise<string> {
+  // Only Web resolves storage:// on direct command replies. OneBot converts a data URI to base64://.
+  const storage = platform === 'web' ? ctx.get?.<ImageStorage>('chatluna_storage') : undefined
   if (storage !== undefined) {
     try {
       const file = await storage.createTempFile(png, 'wangzherongyao.png', { mimeType: 'image/png' })
@@ -70,12 +72,12 @@ async function imageSource(ctx: Host, png: Buffer): Promise<string> {
 export function apply(ctx: Host, config: Config) {
   const client = new Client()
   const query = createQuery(client, config)
-  const cards = new Cards(config.loadIcons)
+  const cards = new Cards(config.loadIcons, (reason) => ctx.logger?.warn('王者图片生成失败，已回退文字。' + reason))
   ctx.effect(() => async () => {
     await Promise.all([client.close(), cards.close()])
   })
   ctx.inject(['koishi'], (ctx) => {
-    ctx.command('王者 [查询:text]', '王者荣耀数据查询', { owner: name }).action(async (_, input = '') => {
+    ctx.command('王者 [查询:text]', '王者荣耀数据查询', { owner: name }).action(async ({ session }, input = '') => {
       try {
         const { text, image } = outputMode(input, config.replyMode)
         const answer = await query(text)
@@ -83,7 +85,7 @@ export function apply(ctx: Host, config: Config) {
           return answer.message === help ? help + '\n指令末尾加“图片”或“文字”可切换本次回复格式。' : answer.message
         if (image) {
           const png = await cards.render(answer)
-          if (png) return `<img src="${await imageSource(ctx, png)}"/>`
+          if (png) return `<img src="${await imageSource(ctx, png, session?.platform)}"/>`
         }
         return render(answer)
       } catch (error) {

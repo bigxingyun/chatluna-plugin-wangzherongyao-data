@@ -2,12 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Cards, outputMode } from '../lib/cards/index.js'
+import { selectCjkFont } from '../lib/cards/draw.js'
 import { Icons } from '../lib/cards/icons.js'
 import { Config, apply } from '../lib/index.js'
 import { Client } from '../lib/client.js'
 import { createQuery } from '../lib/query.js'
 
 const icon = 'https://img.pvp.mcxssg.net/hero/example.webp'
+
+test('Linux TTC collections may only expose the first CJK family', () => {
+  assert.equal(selectCjkFont(['DejaVu Sans', 'Noto Sans CJK JP']), 'Noto Sans CJK JP')
+  assert.equal(selectCjkFont(['Noto Sans CJK JP', 'Noto Sans CJK SC']), 'Noto Sans CJK SC')
+  assert.equal(selectCjkFont(['DejaVu Sans']), undefined)
+})
 const roster = [
   { id: 106, name: '小乔', roles: '中路', avatarUrl: icon },
   { id: 312, name: '沈梦溪', roles: '中路' },
@@ -166,7 +173,9 @@ test('unloading cancels a pending icon fetch', async (t) => {
 })
 test('oversized layout falls back to original text and tools exclude image payloads', async (t) => {
   let command, tool, dispose
+  const warnings = []
   const ctx = {
+    logger: { warn: (message) => warnings.push(message) },
     command: () => ({
       action: (fn) => {
         command = fn
@@ -188,6 +197,7 @@ test('oversized layout falls back to original text and tools exclude image paylo
   t.after(() => dispose())
   const message = await command({}, long)
   assert.match(message, /49\.12%/)
+  assert.match(warnings[0], /回退文字/)
   const result = await tool.run({ query: long + ' 图片' }, { signal: new AbortController().signal })
   assert.ok(!('card' in result))
   assert.equal(globalThis.fetch.mock.callCount(), 1)

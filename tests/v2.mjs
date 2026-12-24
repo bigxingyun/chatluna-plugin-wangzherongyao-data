@@ -58,6 +58,7 @@ async function loadTools() {
 
 const { Context } = await load('cordis')
 const { Session } = await load('@satorijs/core')
+const { OneBotMessageEncoder } = await load('koishi-plugin-adapter-onebot')
 const { default: Tools } = await loadTools()
 const ctx = new Context()
 const dir = mkdtempSync(join(tmpdir(), 'wzry-v2-'))
@@ -73,6 +74,13 @@ const bot = {
     if (elements[0]?.type === 'img') {
       assert.equal(elements.length, 1)
       assert.match(elements[0].attrs.src, /^data:image\/png;base64,iVBORw0KGgo/)
+      const encoder = Object.create(OneBotMessageEncoder.prototype)
+      encoder.children = []
+      encoder.stack = [{ type: 'message', author: {}, children: [] }]
+      await encoder.visit(elements[0])
+      assert.equal(encoder.children.length, 1)
+      assert.equal(encoder.children[0].type, 'image')
+      assert.equal(encoder.children[0].data.file, 'base64://' + elements[0].attrs.src.split(',')[1])
       sent.push([channel, '[PNG]'])
       return ['m1']
     }
@@ -132,6 +140,7 @@ try {
   await ctx.plugin((await load('@cordisjs/plugin-loader')).default, { baseUrl: ctx.baseUrl })
   await ctx.plugin((await load('@cordisjs/plugin-database')).default)
   await ctx.plugin((await load('koishi')).default, { prefix: ['/'] })
+  ctx.provide('chatluna_storage', { async createTempFile() { return { id: 'web-only' } } })
   const commands = () => ctx.$commander._commandList.map((c) => c.name).sort()
   const baseline = commands()
   const name = 'wangzherongyao_data'

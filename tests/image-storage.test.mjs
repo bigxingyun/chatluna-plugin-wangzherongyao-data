@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { apply } from '../lib/index.js'
 
-test('stores image replies in chatluna_storage when available', async () => {
+test('only Web uses storage references, OneBot gets PNG bytes even when storage is available', async (t) => {
   const files = []
   const commands = []
   const host = {
-    effect() {},
+    effect(setup) { t.after(setup()) },
     get(name) {
       if (name !== 'chatluna_storage') return undefined
       return {
@@ -53,7 +53,9 @@ test('stores image replies in chatluna_storage when available', async () => {
       aliases: {},
       aiTool: false
     })
-    const result = await commands[0]({}, '小乔 图片')
+    const result = await commands[0]({ session: { platform: 'web' } }, '小乔 图片')
+    const qq = await commands[0]({ session: { platform: 'onebot' } }, '小乔 图片')
+    assert.match(qq, /^<img src="data:image\/png;base64,iVBORw0KGgo/)
     assert.match(result, /^<img src="storage:\/\/stored-image-1"\/>$/)
     assert.equal(files.length, 1)
     assert.equal(files[0].filename, 'wangzherongyao.png')

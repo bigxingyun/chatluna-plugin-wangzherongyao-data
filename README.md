@@ -46,7 +46,9 @@ npm install chatluna-plugin-wangzherongyao-data
 
 其他查询使用通用卡片。`loadIcons` 默认为 true，设为 false 可关闭头像和图标下载，改用首字占位。图标只从 `img.pvp.mcxssg.net` 的站内图片路径按需读取，最多缓存 80 张，成功缓存一小时，失败缓存一分钟。图片不随插件分发。
 
-图片模式依赖 `@napi-rs/canvas`、`image-size` 和系统中文字体，建议 Windows 使用微软雅黑，Linux 使用 Noto Sans CJK SC。ChatLuna v2 中会优先把 PNG 写入 `chatluna_storage`，再发送临时文件引用，避免把整张图片编码进命令消息。若图片组件或字体不可用、排版超出限制或已有两张卡片同时生成，插件回退到文字。若平台本身无法投递图片，请使用 `文字` 后缀或将 `replyMode` 设为 `text`。渲染在本地完成，无需浏览器服务。
+图片在 ChatLuna 所在环境内生成，依赖 `@napi-rs/canvas`、`image-size` 和中文字体。WebUI 优先使用 `chatluna_storage` 临时文件。OneBot 指令直接传递 PNG 数据，由适配器转为 `base64://`，支持 NapCat 与 ChatLuna 分开部署。
+
+若收到文字，先查看 ChatLuna 日志中的“王者图片生成失败”。Windows 可使用微软雅黑，Debian / Ubuntu 可安装 `fonts-noto-cjk`，Alibaba Cloud Linux 3 可安装 `google-noto-sans-cjk-ttc-fonts`，安装后重启 ChatLuna。绘图库只显示 `Noto Sans CJK JP` 的合并字体包也可使用。绘图组件缺失、排版超限或已有两张卡片同时生成时会回退文字。
 
 ## 查询用法
 

@@ -15,7 +15,7 @@ const pale = '#b9ccdc'
 const percent = (n?: number) => (n == null ? '暂无' : n.toFixed(2) + '%')
 const sign = (n: number) => (n > 0 ? '+' : '') + n.toFixed(2)
 const fonts = GlobalFonts.families.map((f) => f.family)
-const cjk = [
+const preferredFonts = [
   'Microsoft YaHei',
   'Noto Sans CJK SC',
   'Noto Sans SC',
@@ -25,8 +25,17 @@ const cjk = [
   'SimHei',
   'DengXian',
   'Microsoft JhengHei',
-  'SimSun'
-].find((f) => fonts.includes(f))
+  'SimSun',
+  // Skia can expose just the first family in a pan-CJK .ttc collection.
+  'Noto Sans CJK JP',
+  'Noto Sans CJK TC',
+  'Noto Sans CJK HK',
+  'Noto Sans CJK KR'
+]
+export function selectCjkFont(available: readonly string[]) {
+  return preferredFonts.find((f) => available.includes(f))
+}
+const cjk = selectCjkFont(fonts)
 const digits = fonts.includes('Arial') ? 'Arial' : 'DejaVu Sans'
 
 class Paint {
@@ -382,7 +391,7 @@ function panel(p: Paint, a: Success) {
 }
 
 export async function drawCard(answer: Success, icons: Map<string, Icon>) {
-  if (!cjk) throw Error('未检测到可用的中文字体')
+  if (!cjk) throw Error('未检测到中文字体，请安装 Noto Sans CJK 后重启 ChatLuna')
   const canvas = createCanvas(width, 1)
   const p = new Paint(canvas.getContext('2d'), icons)
   const body = panel(p, answer)
