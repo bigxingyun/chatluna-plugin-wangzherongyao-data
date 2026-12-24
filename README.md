@@ -6,18 +6,16 @@ ChatLuna v2 原生只读插件。从[天元之弈数据站](https://pvp.mcxssg.n
 
 宿主需要 Node.js 24 或更高版本、ChatLuna v2 和 Koishi 指令服务。使用 AI 工具还需启用宿主的 Tools 服务。无需游戏账号、Cookie、数据库或浏览器。
 
-在源码目录执行以下命令，得到可安装的版本包。
+在 ChatLuna **实例目录**使用实例已有的包管理器安装插件。使用 npm 时执行以下命令。
 
 ```sh
-npm ci
-npm test
-npm pack
+npm install chatluna-plugin-wangzherongyao-data@0.0.1
 ```
 
-在 ChatLuna **实例目录**使用实例已有的包管理器安装本地 tgz。使用 npm 的示例如下。
+也可从 [GitHub Releases](https://github.com/bigxingyun/chatluna-plugin-wangzherongyao-data/releases/tag/v0.0.1) 下载 tgz 文件，在安装时指定文件路径。
 
 ```sh
-npm install "E:/chatlunav2/chatluna-plugin-wangzherongyao-data/chatluna-plugin-wangzherongyao-data-0.3.0.tgz"
+npm install ./chatluna-plugin-wangzherongyao-data-0.0.1.tgz
 ```
 
 将下面的单个条目加入实例插件树的“扩展”组配置列表，保留原有条目。也可以通过宿主界面启用插件。
@@ -112,16 +110,18 @@ node -p "require('node:url').pathToFileURL(require('node:path').resolve('lib/ind
 ## 开发与验收
 
 ```sh
+npm ci
 npm run build
 npm test
 npm run test:v2
+npm pack
 ```
 
 单元测试使用模拟 HTTP 响应。集成测试默认查找同级 `v2-mirror-cordis4`，也可设置 `CHATLUNA_V2_DIR` 指向已安装依赖的宿主仓库。测试使用真实 Cordis Loader、Koishi 指令和 ChatLuna 工具服务，以及模拟机器人和网络响应。可设置 `WZRY_ENTRY` 指向打包安装后的 JS 入口重复验证。无需连接真实机器人。
 
 ### 构建离线目录
 
-执行 `npm ci` 后运行 `npm run portable`，需要本机提供 `tar`。脚本从实际 tgz 解包，在新目录离线安装锁定的生产依赖并生成 `加载示例.yml`。默认输出到 `dist/包名-版本`，也可执行 `npm run portable -- "D:/插件/王者荣耀-0.3.0"` 指定新路径。已有目录不会被覆盖。离线目录移动后请重新生成入口 URL。图片组件含原生二进制文件，请在与目标系统、CPU 架构一致的环境中构建离线目录。
+执行 `npm ci` 后运行 `npm run portable`，需要本机提供 `tar`。脚本从实际 tgz 解包，在新目录离线安装锁定的生产依赖并生成 `加载示例.yml`。默认输出到 `dist/包名-版本`，也可执行 `npm run portable -- "D:/插件/王者荣耀-0.0.1"` 指定新路径。已有目录不会被覆盖。离线目录移动后请重新生成入口 URL。图片组件含原生二进制文件，请在与目标系统、CPU 架构一致的环境中构建离线目录。
 
 开发和图片测试请安装可选依赖与中文字体。仅文字部署可从 tgz 安装时使用 `--omit=optional`。测试仅文字安装包时将 `WZRY_ENTRY` 指向对应入口，设置 `WZRY_TEXT_ONLY=1` 后运行 `node tests/v2.mjs`，验证缺少绘图组件时仍能回复。
 
