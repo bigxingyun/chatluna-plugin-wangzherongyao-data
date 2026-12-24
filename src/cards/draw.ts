@@ -173,6 +173,8 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
       p.box(68, 315, 166, 166, 34, '#d8f6ef')
       p.portrait(h, 76, 323, 150, 30)
       p.text('英雄档案', 151, 514, 20, muted, true, 'center')
+      p.box(70, 538, 162, 34, 17, '#e5f7f2')
+      p.text(h.roles || '全分路', 151, 555, 18, teal, true, 'center', 148)
       p.text('核心数据', 300, 298, 21, muted, true)
       const series = [
         ['胜率', h.winRate, teal],
@@ -283,12 +285,19 @@ function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare'
         p.box(x - 68, 175, 136, 136, 36, i ? '#ffae8f' : aqua)
         p.portrait(h, x - 64, 179, 128, 32)
       })
-      p.text('VS', 470, 251, 45, aqua, true, 'center')
+      p.box(433, 214, 74, 74, 37, '#f7fbfc')
+      p.text('VS', 470, 251, 31, ink, true, 'center')
       p.box(36, 311, 398, 82, 20, '#dff6f0')
       p.box(504, 311, 400, 82, 20, '#ffebe5')
       p.text(layout.heroes[0].name, 235, 351, 31, teal, true, 'center', 350)
       p.text(layout.heroes[1].name, 704, 351, 31, coral, true, 'center', 350)
+      p.text(layout.heroes[0].roles || '全分路', 235, 378, 18, muted, false, 'center', 350)
+      p.text(layout.heroes[1].roles || '全分路', 704, 378, 18, muted, false, 'center', 350)
       p.box(36, 410, 868, this.bottom - 410, 28, paper)
+      p.box(36, 410, 434, 6, 3, teal)
+      p.box(470, 410, 434, 6, 3, coral)
+      p.text('左方 · ' + layout.heroes[0].name, 80, 440, 19, teal, true, 'left', 330)
+      p.text('右方 · ' + layout.heroes[1].name, 860, 440, 19, coral, true, 'right', 330)
       if (match) {
         const [a, b] = layout.sides
         p.text('整场胜率', 470, 471, 25, muted, true, 'center')
