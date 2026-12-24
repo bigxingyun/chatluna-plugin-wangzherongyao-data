@@ -17,7 +17,7 @@ npm pack
 在 ChatLuna **实例目录**使用实例已有的包管理器安装本地 tgz。使用 npm 的示例如下。
 
 ```sh
-npm install "E:/chatlunav2/chatluna-plugin-wangzherongyao-data/chatluna-plugin-wangzherongyao-data-0.2.0.tgz"
+npm install "E:/chatlunav2/chatluna-plugin-wangzherongyao-data/chatluna-plugin-wangzherongyao-data-0.3.0.tgz"
 ```
 
 将下面的单个条目加入实例插件树的“扩展”组配置列表，保留原有条目。也可以通过宿主界面启用插件。
@@ -26,6 +26,8 @@ npm install "E:/chatlunav2/chatluna-plugin-wangzherongyao-data/chatluna-plugin-w
 - id: wangzherongyao-data
   name: chatluna-plugin-wangzherongyao-data
   config:
+    replyMode: text
+    loadIcons: true
     defaultMode: 巅峰千强
     limit: 5
     minMatches: 100
@@ -41,6 +43,23 @@ node -p "require('node:url').pathToFileURL(require('node:path').resolve('lib/ind
 ```
 
 加载后发送 `/王者 帮助`。请按自己的宿主配置调整指令前缀。插件名为 `chatluna-plugin-wangzherongyao-data`，中文说明为「王者荣耀数据查询」。
+
+## 文字和图片回复
+
+默认用文字回复。在查询末尾加一个空格和 `图片`，即可单次生成 PNG 卡片。将 `replyMode` 设为 `image` 后默认发图，末尾加 `文字` 可临时改回文本。帮助、错误、名称歧义和 AI 工具结果都不会触发渲染。图片与文字使用同一份查询结果。
+
+| 指令 | 卡片内容 |
+| --- | --- |
+| `王者 小乔 图片` | 英雄头像、胜率、出场率、禁用率和可用的详细指标 |
+| `王者 出装 小乔 图片` | 热门出装顺序、装备与技能图标 |
+| `王者 梯度 发育路 图片` | 梯度、高禁用和低出场提示 |
+| `王者 胜率榜 打野 前5 图片` | 分路标签、胜率条和排名 |
+| `王者 对位 弈星 沈梦溪 中路 图片` | 双方整场胜率、相对基准及场次 |
+| `王者 对比 小乔 沈梦溪 1350+ 图片` | 并排指标及左方减右方的百分点差值 |
+
+其他查询使用通用卡片。`loadIcons` 默认为 true，设为 false 可关闭头像和图标下载，改用首字占位。图标只从 `img.pvp.mcxssg.net` 的站内图片路径按需读取，最多缓存 80 张，成功缓存一小时，失败缓存一分钟。图片不随插件分发。
+
+图片模式依赖 `@napi-rs/canvas`、`image-size` 和系统中文字体，建议 Windows 使用微软雅黑，Linux 使用 Noto Sans CJK SC。若图片组件或字体不可用、排版超出限制或已有两张卡片同时生成，插件回退到文字。若平台本身无法投递图片，请使用 `文字` 后缀或将 `replyMode` 设为 `text`。渲染在本地完成，无需浏览器服务。
 
 ## 查询用法
 
@@ -102,6 +121,8 @@ npm run test:v2
 
 ### 构建离线目录
 
-执行 `npm ci` 后运行 `npm run portable`，需要本机提供 `tar`。脚本从实际 tgz 解包，在新目录离线安装锁定的生产依赖并生成 `加载示例.yml`。默认输出到 `dist/包名-版本`，也可执行 `npm run portable -- "D:/插件/王者荣耀-0.2.0"` 指定新路径。已有目录不会被覆盖。离线目录移动后请重新生成入口 URL。
+执行 `npm ci` 后运行 `npm run portable`，需要本机提供 `tar`。脚本从实际 tgz 解包，在新目录离线安装锁定的生产依赖并生成 `加载示例.yml`。默认输出到 `dist/包名-版本`，也可执行 `npm run portable -- "D:/插件/王者荣耀-0.3.0"` 指定新路径。已有目录不会被覆盖。离线目录移动后请重新生成入口 URL。图片组件含原生二进制文件，请在与目标系统、CPU 架构一致的环境中构建离线目录。
+
+开发和图片测试请安装可选依赖与中文字体。仅文字部署可从 tgz 安装时使用 `--omit=optional`。测试仅文字安装包时将 `WZRY_ENTRY` 指向对应入口，设置 `WZRY_TEXT_ONLY=1` 后运行 `node tests/v2.mjs`，验证缺少绘图组件时仍能回复。
 
 MIT License

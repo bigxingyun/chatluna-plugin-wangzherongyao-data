@@ -1,6 +1,7 @@
 import { Client, origin, QueryError } from './client.js'
 import { bp, builds, directory, globalStats, matchup, positions, stats, tiers, type Stat } from './data.js'
 import { relationBoard } from './relations.js'
+import type { Layout } from './cards/model.js'
 import {
   areas,
   beijing,
@@ -41,7 +42,7 @@ function different<T extends Hero>(heroes: T[]) {
 function board(q: Input, data: Stat[], notes: string[]) {
   const field = metrics[q.metric]
   const hide = q.mode === '巅峰千强' && !q.includeLow
-  const rows = data
+  const ranked = data
     .filter(
       (h) =>
         (!q.lane || h.roles.split('/').includes(q.lane)) &&
@@ -50,11 +51,11 @@ function board(q: Input, data: Stat[], notes: string[]) {
     )
     .sort((a, b) => b[field]! - a[field]!)
     .slice(0, q.limit)
-    .map((h, i) => i + 1 + '. ' + h.name + '　' + pct(h[field]))
+  const rows = ranked.map((h, i) => i + 1 + '. ' + h.name + '　' + pct(h[field]))
   if (hide) notes.push('已隐藏出场率低于 2.5% 或缺失的英雄，可加“含低出场”。')
   if (q.lane) notes.push('按分路标签筛选，指标为英雄综合数据。')
   if (!rows.length) throw new QueryError('没有符合条件的英雄。')
-  return rows
+  return { rows, entries: ranked.map((h) => ({ name: h.name, icon: h.icon, role: h.roles, rate: h[field] })) }
 }
 
 export function createQuery(client: Client, settings: Settings) {
@@ -70,13 +71,14 @@ export function createQuery(client: Client, settings: Settings) {
             '）。'
         )
     }
-    function result(title: string, rows: string[], date?: string, page = 'heroes') {
+    function result(title: string, rows: string[], date?: string, page = 'heroes', card?: Layout) {
       return {
         ok: true as const,
         action: q.action,
         title,
         ...(date ? { date } : {}),
         rows,
+        card,
         notes,
         source: '天元之弈数据站',
         url: origin + '/' + page
@@ -98,14 +100,16 @@ export function createQuery(client: Client, settings: Settings) {
     if (q.action === '梯度') {
       const snap = await daily(q, (date) => client.get('global/tier', { date }, (v) => tiers(v, date), signal))
       stale(snap.stale)
-      const rows = snap.data
+      const entries = snap.data
         .filter((h) => !q.lane || h.role.includes(q.lane))
         .sort((a, b) => b.score - a.score)
         .slice(0, q.limit)
-        .map((h) => [h.tier, h.name, h.role, h.banned && '高禁用', h.low && '低出场'].filter(Boolean).join(' · '))
+      const rows = entries.map((h) =>
+        [h.tier, h.name, h.role, h.banned && '高禁用', h.low && '低出场'].filter(Boolean).join(' · ')
+      )
       if (!rows.length) throw new QueryError('该分路暂无梯度数据。')
       notes.push('按站点梯度评分排序，算法仍在测试中。')
-      return result('梯度榜 · ' + (q.lane ?? '全部分路'), rows, snap.date, 'tier')
+      return result('梯度榜 · ' + (q.lane ?? '全部分路'), rows, snap.date, 'tier', { kind: 'ranking', entries })
     }
 
     if (
@@ -168,7 +172,8 @@ export function createQuery(client: Client, settings: Settings) {
           a.name + ' vs ' + b.name + ' · ' + position + ' · ' + data.count + ' 场',
           rows,
           undefined,
-          'battle'
+          'battle',
+          data.count ? { kind: 'match', heroes: [a, b], sides: data.sides, position, count: data.count } : undefined
         )
       }
       if (q.action === '出装') {
@@ -186,10 +191,17 @@ export function createQuery(client: Client, settings: Settings) {
         )
         stale(snap.stale)
         const build = snap.data
-        const rows = [build.items.join(build.complete ? ' → ' : '、')]
+        const rows = [build.items.map((item) => item.name).join(build.complete ? ' → ' : '、')]
         if (build.skill) rows.push('召唤师技能 · ' + build.skill)
         if (!build.complete) notes.push('仅有各位置热门单件数据，不能视为一整套。')
-        return result([a.name, q.lane, '热门出装'].filter(Boolean).join(' · '), rows, snap.date)
+        return result([a.name, q.lane, '热门出装'].filter(Boolean).join(' · '), rows, snap.date, 'heroes', {
+          kind: 'build',
+          hero: a,
+          items: build.items,
+          skill: build.skill,
+          skillIcon: build.skillIcon,
+          complete: build.complete
+        })
       }
       if (!q.lane) throw new QueryError('请指定分路。')
       const laneId = lanes[q.lane]
@@ -209,7 +221,11 @@ export function createQuery(client: Client, settings: Settings) {
     stale(snap.stale)
     if (mode === '巅峰千强') notes.push(scopeNote)
     if (q.action === '榜单') {
-      return result([mode, q.lane, q.metric + '榜'].filter(Boolean).join(' · '), board(q, snap.data, notes), snap.date)
+      const { rows, entries } = board(q, snap.data, notes)
+      return result([mode, q.lane, q.metric + '榜'].filter(Boolean).join(' · '), rows, snap.date, 'heroes', {
+        kind: 'ranking',
+        entries
+      })
     }
     const selected = select(snap.data)
     const [a, b] = selected
@@ -233,7 +249,7 @@ export function createQuery(client: Client, settings: Settings) {
         return label + ' ' + diff(x === undefined || y === undefined ? undefined : x - y)
       })
       rows.push(a.name + ' 相对 ' + b.name + '：' + gaps.join('，'))
-      return result('英雄对比 · ' + mode, rows, snap.date)
+      return result('英雄对比 · ' + mode, rows, snap.date, 'heroes', { kind: 'compare', heroes: [a, b] })
     }
     const rows = [statSummary(a)]
     const detail = [
@@ -243,7 +259,11 @@ export function createQuery(client: Client, settings: Settings) {
       a.economy != null && '分均经济 ' + a.economy
     ].filter(Boolean)
     if (detail.length) rows.push(detail.join('｜'))
-    return result([a.name, a.roles, mode].filter(Boolean).join(' · '), rows, snap.date)
+    return result([a.name, a.roles, mode].filter(Boolean).join(' · '), rows, snap.date, 'heroes', {
+      kind: 'hero',
+      hero: a,
+      mode
+    })
   }
 
   return async (text: string, signal?: AbortSignal) => {
@@ -259,7 +279,8 @@ export function createQuery(client: Client, settings: Settings) {
   }
 }
 
-export function render(answer: Awaited<ReturnType<ReturnType<typeof createQuery>>>) {
+export type Answer = Awaited<ReturnType<ReturnType<typeof createQuery>>>
+export function render(answer: Answer) {
   if (!answer.ok) return answer.message
   return [
     answer.title + (answer.date ? '｜' + answer.date : ''),

@@ -70,6 +70,12 @@ const bot = {
   platform: 'onebot',
   selfId: '10000',
   async sendMessage(channel, elements) {
+    if (elements[0]?.type === 'img') {
+      assert.equal(elements.length, 1)
+      assert.match(elements[0].attrs.src, /^data:image\/png;base64,iVBORw0KGgo/)
+      sent.push([channel, '[PNG]'])
+      return ['m1']
+    }
     sent.push([channel, elements.map((e) => e.attrs.content ?? e.toString()).join('')])
     return ['m1']
   }
@@ -131,17 +137,30 @@ try {
   const name = 'wangzherongyao_data'
   for (let round = 0; round < 4; round++) {
     if (round === 1) await ctx.plugin(Tools)
-    await ctx.loader.root.create({ id: 'wzry', name: plugin, config: round === 3 ? { aiTool: false } : {} })
+    await ctx.loader.root.create({
+      id: 'wzry',
+      name: plugin,
+      config: round === 3 ? { aiTool: false, replyMode: 'image', loadIcons: false } : {}
+    })
     await ctx.loader.await()
     await ctx.loader.resolve('wzry').fiber.await()
     assert.ok(commands().includes('王者'))
-    await dispatch(true)
-    await dispatch(false)
+    const png = process.env.WZRY_TEXT_ONLY ? /小乔.*巅峰千强/ : /^\[PNG\]$/
+    if (round === 3) {
+      await dispatch(true, '小乔', png)
+      await dispatch(false, '小乔 文字')
+      await dispatch(false, '小乔 2099-01-01', /非未来日期/)
+      await dispatch(false, '帮助', /图片.*文字/)
+    } else {
+      await dispatch(true, '小乔 图片', png)
+      await dispatch(false)
+    }
     if (round === 1 || round === 2) {
       const tool = ctx.tools.list().find((t) => t.name === name)
       assert.equal(tool?.traits.effect, 'read')
       const result = await ctx.tools.execute({ name, args: { query: '小乔' } })
       assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal('card' in result.value, false)
       assert.ok(sent.at(-1)[1].includes(result.value.rows[0]))
       await dispatch(false, '克制 小乔 前3', /大乔.*44\.16%.*4676/)
       const counters = await ctx.tools.execute({ name, args: { query: '克制 小乔 前3' } })

@@ -2,11 +2,14 @@ import Schema from 'schemastery'
 import { Client } from './client.js'
 import { help, modes, type Settings } from './input.js'
 import { createQuery, render } from './query.js'
+import { Cards, outputMode } from './cards/index.js'
 
 export const name = 'wangzherongyao-data'
 export const inject = { optional: ['koishi', 'tools'] }
 export type Config = Settings
 export const Config: Schema<Config> = Schema.object({
+  replyMode: Schema.union(['text', 'image']).default('text').description('指令默认回复格式，text 文字或 image 图片'),
+  loadIcons: Schema.boolean().default(true).description('图片模式从天元之弈加载英雄头像和装备图标'),
   defaultMode: Schema.union(Object.keys(modes) as (keyof typeof modes)[])
     .default('巅峰千强')
     .description('英雄、对比与榜单的默认分段'),
@@ -45,11 +48,22 @@ interface Host {
 export function apply(ctx: Host, config: Config) {
   const client = new Client()
   const query = createQuery(client, config)
-  ctx.effect(() => () => client.close())
+  const cards = new Cards(config.loadIcons)
+  ctx.effect(() => async () => {
+    await Promise.all([client.close(), cards.close()])
+  })
   ctx.inject(['koishi'], (ctx) => {
     ctx.command('王者 [查询:text]', '王者荣耀数据查询', { owner: name }).action(async (_, input = '') => {
       try {
-        return render(await query(input))
+        const { text, image } = outputMode(input, config.replyMode)
+        const answer = await query(text)
+        if (!answer.ok)
+          return answer.message === help ? help + '\n指令末尾加“图片”或“文字”可切换本次回复格式。' : answer.message
+        if (image) {
+          const png = await cards.render(answer)
+          if (png) return '<img src="data:image/png;base64,' + png.toString('base64') + '"/>'
+        }
+        return render(answer)
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return
         throw error
@@ -66,7 +80,12 @@ export function apply(ctx: Host, config: Config) {
           help,
         args: toolArgs,
         traits: { effect: 'read' },
-        run: ({ query: input }, call) => query(input, call.signal)
+        async run({ query: input }, call) {
+          const answer = await query(outputMode(input, 'text').text, call.signal)
+          if (!answer.ok) return answer
+          const { card, ...data } = answer
+          return data
+        }
       })
     })
 }

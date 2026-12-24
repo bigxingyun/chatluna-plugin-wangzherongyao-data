@@ -31,6 +31,8 @@ export interface Settings {
   aliases: Record<string, string>
   aiTool: boolean
   minMatches: number
+  replyMode: 'text' | 'image'
+  loadIcons: boolean
 }
 
 const synonyms = new Map(
@@ -189,6 +191,7 @@ export interface Hero {
   id: number
   name: string
   roles: string
+  icon?: string
 }
 export function resolveHero<T extends Hero>(query: string, heroes: T[], aliases: Settings['aliases']): T {
   const key = clean(query)

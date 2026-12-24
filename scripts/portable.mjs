@@ -20,7 +20,7 @@ copyFileSync(join(root, 'package-lock.json'), join(out, 'package-lock.json'))
 run(process.execPath, [npm, 'ci', '--offline', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], out)
 const url = pathToFileURL(join(out, 'lib/index.js')).href
 const { Config } = await import(url)
-const { defaultMode, limit, minMatches, aiTool } = Config({})
+const { defaultMode, limit, minMatches, aiTool, replyMode, loadIcons } = Config({})
 writeFileSync(
   join(out, '加载示例.yml'),
   [
@@ -28,6 +28,8 @@ writeFileSync(
     '- id: wangzherongyao-data',
     '  name: ' + JSON.stringify(url),
     '  config:',
+    '    replyMode: ' + replyMode,
+    '    loadIcons: ' + loadIcons,
     '    defaultMode: ' + defaultMode,
     '    limit: ' + limit,
     '    minMatches: ' + minMatches,

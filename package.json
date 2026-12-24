@@ -1,7 +1,7 @@
 {
   "name": "chatluna-plugin-wangzherongyao-data",
-  "version": "0.2.0",
-  "description": "王者荣耀数据查询 · 英雄、克制、搭配、出装、战力、BP 和全局数据，支持 ChatLuna AI 工具",
+  "version": "0.3.0",
+  "description": "王者荣耀数据查询 · 英雄、出装、梯度、对位与克制分析，支持图片卡片和 ChatLuna AI 工具",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -68,5 +68,9 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "~5.9.3"
+  },
+  "optionalDependencies": {
+    "@napi-rs/canvas": "^0.1.100",
+    "image-size": "^2.4.0"
   }
 }

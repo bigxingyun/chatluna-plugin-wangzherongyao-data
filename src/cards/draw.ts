@@ -1,0 +1,367 @@
+import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
+import type { Icon } from './icons.js'
+import type { Layout, Portrait, Rank, Success } from './model.js'
+
+const width = 940
+const ink = '#13263b',
+  paper = '#f8fafc',
+  muted = '#54697e',
+  line = '#dce5ed'
+const aqua = '#58e5cb',
+  blue = '#2466ca',
+  teal = '#007e74',
+  coral = '#ce5038'
+const pale = '#b9ccdc'
+const percent = (n?: number) => (n == null ? '暂无' : n.toFixed(2) + '%')
+const sign = (n: number) => (n > 0 ? '+' : '') + n.toFixed(2)
+const fonts = GlobalFonts.families.map((f) => f.family)
+const cjk = [
+  'Microsoft YaHei',
+  'Noto Sans CJK SC',
+  'Noto Sans SC',
+  'PingFang SC',
+  'Source Han Sans SC',
+  'WenQuanYi Micro Hei',
+  'SimHei',
+  'DengXian',
+  'Microsoft JhengHei',
+  'SimSun'
+].find((f) => fonts.includes(f))
+const digits = fonts.includes('Arial') ? 'Arial' : 'DejaVu Sans'
+
+class Paint {
+  constructor(
+    readonly ctx: SKRSContext2D,
+    readonly icons: Map<string, Icon>
+  ) {}
+  font(size: number, bold = false) {
+    this.ctx.font = `${bold ? 'bold' : 'normal'} ${size}px "${digits}", "${cjk}", sans-serif`
+  }
+  text(
+    value: string,
+    x: number,
+    y: number,
+    size: number,
+    color = ink,
+    bold = false,
+    align: 'left' | 'right' | 'center' = 'left',
+    max = width - 92
+  ) {
+    const c = this.ctx
+    this.font(size, bold)
+    c.textBaseline = 'middle'
+    c.textAlign = align
+    c.fillStyle = color
+    if (c.measureText(value).width > max * 1.45) throw Error('Card label too wide')
+    c.fillText(value, x, y, max)
+  }
+  box(x: number, y: number, w: number, h: number, r: number, fill: string) {
+    if (w <= 0) return
+    const c = this.ctx
+    c.fillStyle = fill
+    c.beginPath()
+    c.roundRect(x, y, w, h, r)
+    c.fill()
+  }
+  portrait(item: Portrait, x: number, y: number, size: number, radius = size / 4) {
+    const c = this.ctx
+    const image = item.icon && this.icons.get(item.icon)
+    c.save()
+    c.beginPath()
+    c.roundRect(x, y, size, size, radius)
+    c.clip()
+    if (image) {
+      const side = Math.min(image.width, image.height)
+      c.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, x, y, size, size)
+    } else {
+      this.box(x, y, size, size, 0, '#284862')
+      this.text(Array.from(item.name)[0] ?? '?', x + size / 2, y + size / 2, size * 0.5, aqua, true, 'center')
+    }
+    c.restore()
+  }
+  wrap(lines: string[], size: number, max: number) {
+    this.font(size)
+    const rows: string[] = []
+    for (const line of lines) {
+      let s = ''
+      for (const ch of line) {
+        if (this.ctx.measureText(s + ch).width > max) {
+          rows.push(s)
+          s = ''
+        }
+        s += ch
+      }
+      rows.push(s)
+    }
+    return rows
+  }
+  bar(x: number, y: number, w: number, n: number, color: string) {
+    this.box(x, y, w, 12, 6, line)
+    this.box(x, y, (w * n) / 100, 12, 6, color)
+  }
+}
+
+function frame(p: Paint, a: Success, height: number, foot: number, notes: string[]) {
+  const c = p.ctx
+  const bg = c.createLinearGradient(0, 180, width, 0)
+  bg.addColorStop(0, '#0d1c31')
+  bg.addColorStop(0.65, '#132c47')
+  bg.addColorStop(1, '#124651')
+  c.fillStyle = bg
+  c.fillRect(0, 0, width, height)
+  c.save()
+  c.strokeStyle = '#77ddce25'
+  for (let i = 0; i < 6; i++) {
+    c.beginPath()
+    c.arc(862, 250, 106 + i * 29, 0, Math.PI * 2)
+    c.stroke()
+  }
+  c.translate(796, 205)
+  c.rotate(-Math.PI / 4)
+  c.fillStyle = '#92ffed09'
+  for (let i = 0; i < 3; i++) c.fillRect(-320, 35 * i, 640, 23)
+  c.restore()
+  c.save()
+  c.translate(60, 50)
+  c.rotate(Math.PI / 4)
+  p.box(-14, -14, 28, 28, 4, aqua)
+  p.box(-6, -6, 12, 12, 2, ink)
+  c.restore()
+  p.text('王者荣耀', 95, 51, 26, paper, true)
+  p.text('／  ' + a.action + (a.action === 'BP' ? ' 分析' : a.action === '榜单' ? '' : '数据'), 217, 51, 23, aqua, true)
+  p.text(a.date?.replaceAll('-', '  /  ') ?? '站点默认周期', 894, 51, 23, pale, true, 'right')
+  p.box(44, 86, 852, 1, 0, '#ffffff2e')
+  notes.forEach((s, i) => p.text(s, 48, foot + 32 + i * 32, 21, pale))
+  p.text(a.source, 48, height - 36, 23, aqua, true)
+  p.text(a.url.replace('https://', ''), 892, height - 36, 21, pale, false, 'right')
+}
+
+function heading(p: Paint, title: string, subtitle?: string, portrait?: Portrait) {
+  const x = portrait ? 204 : 48
+  if (portrait) {
+    p.box(45, 113, 132, 132, 32, '#7ce7d5')
+    p.portrait(portrait, 49, 117, 124, 28)
+  }
+  p.text(title, x, subtitle ? 150 : 176, 52, paper, true, 'left', 890 - x)
+  if (subtitle) p.text(subtitle, x, 218, 27, pale, false, 'left', 890 - x)
+}
+
+function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
+  const h = layout.hero
+  const detail = [
+    ['KDA', h.kda],
+    ['参团率', h.join === undefined ? undefined : percent(h.join)],
+    ['分均输出', h.damage],
+    ['分均经济', h.economy]
+  ].filter(([, n]) => n !== undefined)
+  return {
+    bottom: detail.length ? 680 : 548,
+    draw() {
+      heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '), h)
+      p.box(36, 275, 868, this.bottom - 275, 28, paper)
+      const series = [
+        ['胜率', h.winRate, teal],
+        ['出场率', h.pickRate, blue],
+        ['禁用率', h.banRate, coral]
+      ] as const
+      series.forEach(([label, value, color], i) => {
+        const x = 190 + i * 280,
+          y = 410,
+          c = p.ctx
+        c.lineWidth = 13
+        c.lineCap = 'round'
+        for (const [rate, stroke] of [
+          [100, line],
+          [value, color]
+        ] as const) {
+          if (!rate) continue
+          c.strokeStyle = stroke
+          c.beginPath()
+          c.arc(x, y, 92, Math.PI * 0.77, Math.PI * (0.77 + (1.46 * rate) / 100))
+          c.stroke()
+        }
+        p.text(percent(value), x, y, 39, ink, true, 'center', 159)
+        p.text(label, x, y + 66, 27, color, true, 'center')
+      })
+      if (!detail.length) return
+      p.box(72, 526, 796, 2, 0, line)
+      detail.forEach(([label, value], i) => {
+        const w = 800 / detail.length,
+          x = 70 + w * (i + 0.5)
+        if (i) p.box(x - w / 2, 564, 2, 76, 0, line)
+        p.text(String(label), x, 574, 23, muted, false, 'center')
+        p.text(String(value), x, 625, 35, ink, true, 'center', w - 20)
+      })
+    }
+  }
+}
+
+function buildPanel(p: Paint, layout: Extract<Layout, { kind: 'build' }>, title: string) {
+  const { hero, items, skill, skillIcon } = layout
+  if (items.length > 9) throw Error('Too many items')
+  return {
+    bottom: 391 + Math.ceil(items.length / 3) * 186,
+    draw() {
+      heading(p, hero.name, title.split(' · ').slice(1).join('   /   '), hero)
+      p.box(36, 275, 868, this.bottom - 275, 28, paper)
+      p.text(layout.complete ? '热门套装' : '各位置热门单件', 74, 323, 28, ink, true)
+      if (skill) {
+        p.portrait({ name: skill, icon: skillIcon }, 600, 298, 50, 14)
+        p.text('召唤师技能 · ' + skill, 665, 323, 23, muted, true, 'left', 212)
+      }
+      p.box(72, 365, 796, 2, 0, line)
+      items.forEach((item, i) => {
+        const x = 190 + 280 * (i % 3),
+          y = 388 + Math.floor(i / 3) * 186
+        p.portrait(item, x - 51, y, 102, 24)
+        if (layout.complete) {
+          p.box(x - 70, y - 4, 42, 34, 10, ink)
+          p.text(String(i + 1).padStart(2, '0'), x - 49, y + 14, 20, aqua, true, 'center')
+        }
+        p.text(item.name, x, y + 139, 27, ink, true, 'center', 250)
+      })
+    }
+  }
+}
+
+function rankingPanel(p: Paint, title: string, entries: Rank[]) {
+  return {
+    bottom: 235 + entries.length * 95,
+    draw() {
+      p.text(title, 48, 150, 42, paper, true, 'left', 674)
+      p.text(entries.length + ' 位英雄', 892, 152, 24, aqua, true, 'right')
+      p.box(36, 213, 868, this.bottom - 213, 28, paper)
+      entries.forEach((entry, i) => {
+        const y = 270 + i * 95
+        if (i) p.box(70, y - 48, 800, 1, 0, line)
+        p.text(String(i + 1).padStart(2, '0'), 70, y, 26, i < 3 ? teal : muted, true)
+        p.portrait(entry, 135, y - 32, 64, 17)
+        p.text(entry.name, 222, y - 15, 28, ink, true, 'left', 350)
+        p.text(entry.role, 222, y + 20, 21, muted, false, 'left', 350)
+        if (entry.tier) {
+          const flag = [entry.banned && '高禁用', entry.low && '低出场'].filter(Boolean).join(' · ')
+          p.text(flag, 748, y, 22, coral, true, 'right', 164)
+          const top = entry.tier.startsWith('T0')
+          p.box(768, y - 26, 108, 52, 14, top ? '#c6f4e9' : '#e1ebfd')
+          p.text(entry.tier, 822, y + 1, 28, top ? teal : blue, true, 'center', 90)
+        } else if (entry.rate !== undefined) {
+          p.bar(575, y - 6, 154, entry.rate, i < 3 ? teal : blue)
+          p.text(percent(entry.rate), 868, y, 29, ink, true, 'right', 130)
+        }
+      })
+    }
+  }
+}
+
+function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare' }>, title: string) {
+  const match = layout.kind === 'match'
+  return {
+    bottom: match ? 626 : 752,
+    draw() {
+      const subtitle = match ? layout.position + '   /   ' + layout.count + ' 场对局' : title
+      p.text(subtitle, 470, 133, 26, pale, true, 'center')
+      layout.heroes.forEach((h, i) => {
+        const x = i ? 685 : 255
+        p.box(x - 68, 175, 136, 136, 36, i ? '#ffae8f' : aqua)
+        p.portrait(h, x - 64, 179, 128, 32)
+        p.text(h.name, x, 354, 35, paper, true, 'center', 385)
+      })
+      p.text('VS', 470, 251, 45, aqua, true, 'center')
+      p.box(36, 410, 868, this.bottom - 410, 28, paper)
+      if (match) {
+        const [a, b] = layout.sides
+        p.text('整场胜率', 470, 471, 25, muted, true, 'center')
+        p.text(percent(a.winRate), 80, 471, 50, teal, true)
+        p.text(percent(b.winRate), 860, 471, 50, coral, true, 'right')
+        if (a.winRate != null && b.winRate != null && Math.abs(a.winRate + b.winRate - 100) < 0.1) {
+          p.box(80, 519, 780, 16, 8, coral)
+          p.box(80, 519, (780 * a.winRate) / 100, 16, 8, teal)
+        }
+        layout.sides.forEach((s, i) =>
+          p.text(
+            '较基准 ' + (s.delta == null ? '暂无' : sign(s.delta) + ' 个百分点'),
+            i ? 860 : 80,
+            579,
+            24,
+            muted,
+            true,
+            i ? 'right' : 'left',
+            370
+          )
+        )
+      } else {
+        const [a, b] = layout.heroes
+        const series = [
+          ['胜率', a.winRate, b.winRate],
+          ['出场率', a.pickRate, b.pickRate],
+          ['禁用率', a.banRate, b.banRate]
+        ] as const
+        series.forEach(([label, x, y], i) => {
+          const cy = 480 + 100 * i
+          if (i) p.box(80, cy - 50, 780, 1, 0, line)
+          p.text(label, 470, cy - 16, 26, ink, true, 'center')
+          p.text(
+            x == null || y == null ? '差值暂无' : '左 − 右   ' + sign(x - y) + ' 个百分点',
+            470,
+            cy + 20,
+            21,
+            muted,
+            false,
+            'center'
+          )
+          p.text(percent(x), 82, cy, 38, teal, true)
+          p.text(percent(y), 858, cy, 38, coral, true, 'right')
+        })
+      }
+    }
+  }
+}
+
+function panel(p: Paint, a: Success) {
+  const card = a.card
+  switch (card?.kind) {
+    case 'hero':
+      return heroPanel(p, card)
+    case 'build':
+      return buildPanel(p, card, a.title)
+    case 'ranking':
+      return rankingPanel(p, a.title, card.entries)
+    case 'compare':
+    case 'match':
+      return duelPanel(p, card, a.title)
+    default: {
+      const groups = a.rows.map((s) => p.wrap([s], 27, 788))
+      const bottom = 246 + groups.reduce((n, g) => n + g.length * 41 + 26, 0)
+      return {
+        bottom,
+        draw() {
+          p.text(a.title, 48, 150, 42, paper, true, 'left', 838)
+          p.box(36, 213, 868, bottom - 213, 28, paper)
+          let y = 265
+          for (const [i, lines] of groups.entries()) {
+            if (i) p.box(72, y - 34, 796, 1, 0, line)
+            for (const s of lines) {
+              p.text(s, 74, y, 27, i === 0 ? teal : ink, i === 0, 'left', 790)
+              y += 41
+            }
+            y += 26
+          }
+        }
+      }
+    }
+  }
+}
+
+export async function drawCard(answer: Success, icons: Map<string, Icon>) {
+  if (!cjk) throw Error('未检测到可用的中文字体')
+  const canvas = createCanvas(width, 1)
+  const p = new Paint(canvas.getContext('2d'), icons)
+  const body = panel(p, answer)
+  const notes = p.wrap(answer.notes, 21, width - 96)
+  const height = body.bottom + notes.length * 32 + 86
+  if (height > 3100) throw Error('Card too tall')
+  canvas.height = height
+  frame(p, answer, height, body.bottom, notes)
+  body.draw()
+  return canvas.encode('png')
+}

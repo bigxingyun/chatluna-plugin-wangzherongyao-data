@@ -27,10 +27,13 @@ function rate(value: unknown, factor = 1) {
   if (n < 0 || n > 100) throw invalid()
   return n
 }
-function hero(id: unknown, name: unknown, roles: unknown): Hero {
-  return { id: num(id), name: text(name), roles: roles == null ? '' : text(roles) }
+function icon(value: unknown) {
+  return typeof value === 'string' && value.length <= 512 ? value : undefined
 }
-export const directory = (input: unknown) => list(input).map((r) => hero(r.id, r.name, r.roles))
+function hero(id: unknown, name: unknown, roles: unknown, avatar: unknown): Hero {
+  return { id: num(id), name: text(name), roles: roles == null ? '' : text(roles), icon: icon(avatar) }
+}
+export const directory = (input: unknown) => list(input).map((r) => hero(r.id, r.name, r.roles, r.avatarUrl))
 export function stats(input: unknown) {
   return list(input).map((r) => {
     if (!('winRate' in r || 'pickRate' in r || 'banRate' in r)) throw invalid()
@@ -41,7 +44,7 @@ export function stats(input: unknown) {
       }
     }
     return {
-      ...hero(r.heroId, r.heroName, r.roles),
+      ...hero(r.heroId, r.heroName, r.roles, r.avatarUrl),
       powers,
       winRate: rate(r.winRate),
       pickRate: rate(r.pickRate),
@@ -60,6 +63,7 @@ export function tiers(input: unknown, date: string) {
   if (data.queryDate && data.queryDate !== date) throw invalid()
   return list(data.tiers).map((r) => ({
     name: text(r.heroName),
+    icon: icon(r.avatarUrl),
     role: text(r.role),
     tier: text(r.tierInRole),
     score: num(r.finalNormalizedTierScore),
@@ -84,17 +88,18 @@ export function builds(input: unknown) {
   if (!('topFullBuilds' in data || 'topItemsBySlot' in data)) throw invalid()
   const first = list(data.topFullBuilds ?? [])[0]
   if (first) {
-    const items = list(first.build).map((item) => text(item.equipName))
+    const items = list(first.build).map((item) => ({ name: text(item.equipName), icon: icon(item.equipIcon) }))
     if (items.length)
       return {
         items,
         complete: true,
-        skill: first.summonerSkill ? text(row(first.summonerSkill).skillName) : undefined
+        skill: first.summonerSkill ? text(row(first.summonerSkill).skillName) : undefined,
+        skillIcon: first.summonerSkill ? icon(row(first.summonerSkill).skillIcon) : undefined
       }
   }
   const items = list(data.topItemsBySlot ?? []).flatMap((slot) => {
     const best = list(slot.topItems)[0]
-    return best ? [num(slot.slot) + '号位 ' + text(best.equipName)] : []
+    return best ? [{ name: num(slot.slot) + '号位 ' + text(best.equipName), icon: icon(best.equipIcon) }] : []
   })
   if (items.length) return { items, complete: false }
 }
