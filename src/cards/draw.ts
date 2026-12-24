@@ -112,12 +112,14 @@ class Paint {
 
 function frame(p: Paint, a: Success, height: number, foot: number, notes: string[]) {
   const c = p.ctx
-  const bg = c.createLinearGradient(0, 180, width, 0)
+  c.fillStyle = '#edf3f5'
+  c.fillRect(0, 0, width, height)
+  const bg = c.createLinearGradient(0, 0, width, 0)
   bg.addColorStop(0, '#0d1c31')
   bg.addColorStop(0.65, '#132c47')
   bg.addColorStop(1, '#124651')
   c.fillStyle = bg
-  c.fillRect(0, 0, width, height)
+  c.fillRect(0, 0, width, 265)
   c.save()
   c.strokeStyle = '#77ddce25'
   for (let i = 0; i < 6; i++) {
@@ -141,9 +143,8 @@ function frame(p: Paint, a: Success, height: number, foot: number, notes: string
   const period = a.startDate ? a.startDate + ' → ' + a.date : a.date?.replaceAll('-', '  /  ')
   p.text(period ?? '站点默认周期', 894, 51, 23, pale, true, 'right')
   p.box(44, 86, 852, 1, 0, '#ffffff2e')
-  notes.forEach((s, i) => p.text(s, 48, foot + 32 + i * 32, 21, pale))
-  p.text(a.source, 48, height - 36, 23, aqua, true)
-  p.text(a.url.replace('https://', ''), 892, height - 36, 21, pale, false, 'right')
+  notes.forEach((s, i) => p.text(s, 48, foot + 32 + i * 30, 18, muted, false, 'left', width - 96))
+  p.text(a.source + '  ·  ' + a.url.replace('https://', ''), 892, height - 23, 16, muted, false, 'right', width - 96)
 }
 
 function heading(p: Paint, title: string, subtitle?: string, portrait?: Portrait) {
@@ -152,8 +153,8 @@ function heading(p: Paint, title: string, subtitle?: string, portrait?: Portrait
     p.box(45, 113, 132, 132, 32, '#7ce7d5')
     p.portrait(portrait, 49, 117, 124, 28)
   }
-  p.text(title, x, subtitle ? 150 : 176, 52, paper, true, 'left', 890 - x)
-  if (subtitle) p.text(subtitle, x, 218, 27, pale, false, 'left', 890 - x)
+  p.text(title, x, subtitle ? 148 : 176, 56, paper, true, 'left', 890 - x)
+  if (subtitle) p.text(subtitle, x, 216, 24, pale, false, 'left', 890 - x)
 }
 
 function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
@@ -168,7 +169,8 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
     bottom: detail.length ? 680 : 548,
     draw() {
       heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '), h)
-      p.box(36, 275, 868, this.bottom - 275, 28, paper)
+      p.box(36, 275, 868, this.bottom - 275, 28, '#fbfdfd')
+      p.text('核心数据', 76, 318, 21, muted, true)
       const series = [
         ['胜率', h.winRate, teal],
         ['出场率', h.pickRate, blue],
@@ -190,8 +192,8 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
           c.arc(x, y, 92, Math.PI * 0.77, Math.PI * (0.77 + (1.46 * rate) / 100))
           c.stroke()
         }
-        p.text(percent(value), x, y, 39, ink, true, 'center', 159)
-        p.text(label, x, y + 66, 27, color, true, 'center')
+        p.text(percent(value), x, y, 42, ink, true, 'center', 159)
+        p.text(label, x, y + 66, 24, color, true, 'center')
       })
       if (!detail.length) return
       p.box(72, 526, 796, 2, 0, line)
@@ -274,7 +276,7 @@ function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare'
         const x = i ? 685 : 255
         p.box(x - 68, 175, 136, 136, 36, i ? '#ffae8f' : aqua)
         p.portrait(h, x - 64, 179, 128, 32)
-        p.text(h.name, x, 354, 35, paper, true, 'center', 385)
+        p.text(h.name, x, 354, 35, ink, true, 'center', 385)
       })
       p.text('VS', 470, 251, 45, aqua, true, 'center')
       p.box(36, 410, 868, this.bottom - 410, 28, paper)
