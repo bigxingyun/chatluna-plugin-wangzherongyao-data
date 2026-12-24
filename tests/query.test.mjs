@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Config } from '../lib/index.js'
 import { Client } from '../lib/client.js'
 import { createQuery, render } from '../lib/query.js'
-import { beijing, modes } from '../lib/input.js'
+import { beijing, modes, parseInput } from '../lib/input.js'
 
 const sample = [
   {
@@ -52,6 +52,16 @@ test('five modes, mixed units, pinyin, alias and exact zero', async (t) => {
   assert.match(await reply('对比 乔妹 小乔'), /不同/)
   assert.match(await reply('战力 小乔 安卓Q区'), /18117.*16122/)
   assert.equal(requests.length, 5)
+})
+
+test('natural-language hero phrases preserve explicit query semantics', () => {
+  const settings = Config({})
+  assert.equal(parseInput('小乔胜率多少', settings).heroes[0], '小乔')
+  assert.equal(parseInput('谁克制小乔', settings).action, '克制')
+  assert.equal(parseInput('小乔怎么出装', settings).action, '出装')
+  assert.equal(parseInput('中路胜率榜前5', settings).action, '榜单')
+  assert.equal(parseInput('中路胜率榜前5', settings).lane, '中路')
+  assert.equal(parseInput('小乔和沈梦溪对比', settings).action, '对比')
 })
 function laneData(position = 1, heroId = 106) {
   return {

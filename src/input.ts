@@ -75,11 +75,21 @@ const names = new Map([
   ['阿离', '公孙离'],
   ['橘子', '橘右京'],
   ['猫咪', '沈梦溪'],
-  ['火舞', '不知火舞']
+  ['火舞', '不知火舞'],
+  ['鲁班', '鲁班七号'],
+  ['小卤蛋', '鲁班七号'],
+  ['大小姐', '孙尚香'],
+  ['昭君', '王昭君'],
+  ['婉儿', '上官婉儿'],
+  ['守约', '百里守约'],
+  ['玄策', '百里玄策'],
+  ['东皇', '东皇太一'],
+  ['韩跳跳', '韩信']
 ])
 export const help = [
   '王者荣耀数据查询 · 天元之弈',
   '王者 小乔  /  王者 英雄 小乔 中路',
+  '王者 小乔胜率多少  /  王者 谁克制小乔  /  王者 小乔怎么出装',
   '王者 对比 小乔 沈梦溪 1350+',
   '王者 变化 小乔  /  王者 涨幅榜 中路 胜率 前5  /  王者 跌幅榜 出场率',
   '变化和涨跌榜默认与 7 天前比较，可指定结束日，或依次填写起止日期。',
@@ -112,14 +122,36 @@ export function checkDate(date: string) {
 function has<T extends object>(obj: T, key: string): key is Extract<keyof T, string> {
   return Object.hasOwn(obj, key)
 }
+
+// Translate only complete phrases. Keep filters as separate tokens so the
+// regular parser still rejects contradictory lanes, dates and modes.
+function phrase(text: string) {
+  const query = text.replace(/^(?:请问|查一下|帮我查一下)\s*/, '')
+  const pair = /^(\S+?)\s*(?:和|与|[vV][sS])\s*(\S+?)\s*(?:对比|比较)$/.exec(query)
+  if (pair) return '对比 ' + pair[1] + ' ' + pair[2]
+  const vs = /^(\S+?)\s+[vV][sS]\s+(\S+)$/.exec(query)
+  if (vs) return '对比 ' + vs[1] + ' ' + vs[2]
+  const counter = /^谁(?:能)?克制\s*(\S+)$/.exec(query)
+  if (counter) return '克制 ' + counter[1]
+  const suffix = /^(\S+?)\s*(?:的\s*)?(被谁克制|克制谁|和谁搭配|怎么出装|出装|战力|胜率|出场率|禁用率)(?:是多少|多少)?$/.exec(query)
+  if (suffix && !has(requiredHeroes, suffix[1])) {
+    const [, hero, ask] = suffix
+    if (ask === '被谁克制') return '克制 ' + hero
+    if (ask === '克制谁') return '优势 ' + hero
+    if (ask === '和谁搭配') return '搭配 ' + hero
+    if (ask.endsWith('出装')) return '出装 ' + hero
+    if (ask === '战力') return '战力 ' + hero
+    return '英雄 ' + hero
+  }
+  const board = /^(对抗路|中路|发育路|打野|游走|中单|射手|辅助|上路|下路|边路)?\s*(胜率榜|出场率?榜|禁用率?榜)(?:\s*前(\d+))?$/.exec(query)
+  if (board) return [board[2], board[1], board[3] && '前' + board[3]].filter(Boolean).join(' ')
+  return query
+}
+
 export function parseInput(text: string, settings: Settings) {
   if (text.length > 150) throw new QueryError('查询过长，请输入“王者 帮助”查看示例。')
-  const tokens = text
-    .normalize('NFKC')
-    .trim()
-    .split(/[\s,、]+/)
-    .filter(Boolean)
-  if (tokens[0] === '王者') tokens.shift()
+  const normalized = text.normalize('NFKC').trim().replace(/[?。!]+$/, '').trim()
+  const tokens = phrase(normalized.replace(/^王者(?:[\s,、]+|$)/, '')).split(/[\s,、]+/).filter(Boolean)
   const first = tokens[0]
   if (!first || ['帮助', 'help'].includes(first)) return
   const chart = charts.get(first)
@@ -223,7 +255,21 @@ export function resolveHero<T extends Hero>(query: string, heroes: T[], aliases:
     const parts = pinyin(name, { type: 'array', toneType: 'none' })
     return parts.join('') === target || parts.map((p) => p[0]).join('') === target
   })
-  if (!matches.length) throw new QueryError('当前数据中找不到该英雄，请检查名称、分段或日期。')
+  if (!matches.length) {
+    // Suggest, never silently select, a homophone or a longer name with one wrong character.
+    if (!alias && /^[\p{Script=Han}]{2,8}$/u.test(key)) {
+      const sound = (s: string) => pinyin(s, { toneType: 'none' })
+      const spoken = sound(key)
+      const near = heroes.filter((h) => {
+        const name = clean(h.name)
+        if (name.length !== key.length) return false
+        const differences = [...name].filter((c, i) => key[i] !== c).length
+        return differences === 1 && (key.length >= 3 || sound(name) === spoken)
+      })
+      if (near.length) throw new QueryError('没有精确匹配，你想查的是不是' + near.slice(0, 4).map((h) => h.name).join('、') + '？')
+    }
+    throw new QueryError('当前数据中找不到该英雄，请检查名称、分段或日期。')
+  }
   if (matches.length > 1)
     throw new QueryError(
       '请选择完整英雄名：' +

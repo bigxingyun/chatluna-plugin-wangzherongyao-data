@@ -1,6 +1,6 @@
 {
   "name": "chatluna-plugin-wangzherongyao-data",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "王者荣耀数据查询 · 英雄、出装、梯度、对位与克制分析，支持图片卡片和 ChatLuna AI 工具",
   "license": "MIT",
   "repository": {
@@ -39,7 +39,8 @@
       "optional": [
         "koishi",
         "tools",
-        "chatluna_storage"
+        "chatluna_storage",
+        "chat"
       ]
     }
   },

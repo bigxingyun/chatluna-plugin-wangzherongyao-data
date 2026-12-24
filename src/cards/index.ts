@@ -2,9 +2,9 @@ import type { Icons } from './icons.js'
 import { assets, type Success } from './model.js'
 
 export function outputMode(input: string, fallback: 'text' | 'image') {
-  const match = /(?:^|\s)(图片|文字|--image|--text)\s*$/.exec(input)
+  const match = /(?:^|[\s,，、])(图片|文字|--image|--text)[?？。!！]*\s*$/i.exec(input)
   return match
-    ? { text: input.slice(0, match.index).trim(), image: match[1] === '图片' || match[1] === '--image' }
+    ? { text: input.slice(0, match.index).trim(), image: match[1] === '图片' || match[1].toLowerCase() === '--image' }
     : { text: input, image: fallback === 'image' }
 }
 

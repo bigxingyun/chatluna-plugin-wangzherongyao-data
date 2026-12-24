@@ -3,9 +3,10 @@ import { Client } from './client.js'
 import { help, modes, type Settings } from './input.js'
 import { createQuery, render } from './query.js'
 import { Cards, outputMode } from './cards/index.js'
+import { deliverCard, type Chat, type Session } from './delivery.js'
 
 export const name = 'wangzherongyao-data'
-export const inject = { optional: ['koishi', 'tools', 'chatluna_storage'] }
+export const inject = { optional: ['koishi', 'tools', 'chatluna_storage', 'chat'] }
 export type Config = Settings
 export const Config: Schema<Config> = Schema.object({
   replyMode: Schema.union(['text', 'image']).default('text').description('指令默认回复格式，text 文字或 image 图片'),
@@ -34,7 +35,7 @@ interface Host {
     description: string,
     options: { owner: string }
   ): {
-    action(handler: (argv: { session?: { platform?: string } }, input?: string) => Promise<string | undefined>): void
+    action(handler: (argv: { session?: Session; root?: boolean }, input?: string) => Promise<string | undefined>): void
   }
   tools: {
     define(def: {
@@ -70,14 +71,17 @@ async function imageSource(ctx: Host, png: Buffer, platform?: string): Promise<s
 }
 
 export function apply(ctx: Host, config: Config) {
+  const stop = new AbortController()
+  const warn = (message: string) => ctx.logger?.warn(message)
   const client = new Client()
   const query = createQuery(client, config)
-  const cards = new Cards(config.loadIcons, (reason) => ctx.logger?.warn('王者图片生成失败，已回退文字。' + reason))
+  const cards = new Cards(config.loadIcons, (reason) => warn('王者图片生成失败，已回退文字。' + reason))
   ctx.effect(() => async () => {
+    stop.abort()
     await Promise.all([client.close(), cards.close()])
   })
   ctx.inject(['koishi'], (ctx) => {
-    ctx.command('王者 [查询:text]', '王者荣耀数据查询', { owner: name }).action(async ({ session }, input = '') => {
+    ctx.command('王者 [查询:text]', '王者荣耀数据查询', { owner: name }).action(async ({ session, root }, input = '') => {
       try {
         const { text, image } = outputMode(input, config.replyMode)
         const answer = await query(text)
@@ -85,7 +89,19 @@ export function apply(ctx: Host, config: Config) {
           return answer.message === help ? help + '\n指令末尾加“图片”或“文字”可切换本次回复格式。' : answer.message
         if (image) {
           const png = await cards.render(answer)
-          if (png) return `<img src="${await imageSource(ctx, png, session?.platform)}"/>`
+          if (png) {
+            const fragment = `<img src="${await imageSource(ctx, png, session?.platform)}"/>`
+            stop.signal.throwIfAborted()
+            // Nested commands must return their result to the caller, never send it.
+            if (root && session?.platform === 'onebot' && session.route) {
+              const chat = ctx.get?.<Chat>('chat')
+              if (chat?.send) {
+                await deliverCard(chat, session, fragment, render(answer), warn, stop.signal)
+                return
+              }
+            }
+            return fragment
+          }
         }
         return render(answer)
       } catch (error) {
