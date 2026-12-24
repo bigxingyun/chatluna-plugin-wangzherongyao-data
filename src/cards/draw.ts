@@ -181,32 +181,44 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
   return {
     bottom: detail.length ? 688 : 574,
     draw() {
-      heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '), h)
+      heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '))
       p.box(36, 275, 868, this.bottom - 275, 28, '#fbfdfd')
-      p.box(68, 315, 166, 166, 34, '#d8f6ef')
-      p.portrait(h, 76, 323, 150, 30)
-      p.text('英雄档案', 151, 514, 20, muted, true, 'center')
-      p.box(70, 538, 162, 34, 17, '#e5f7f2')
-      p.text(h.roles || '全分路', 151, 555, 18, teal, true, 'center', 148)
-      p.text('核心数据', 300, 298, 21, muted, true)
+      p.box(64, 306, 222, 266, 28, '#edf7f5')
+      p.box(76, 318, 198, 198, 32, '#d8f6ef')
+      p.portrait(h, 84, 326, 182, 32)
+      p.text('英雄档案', 175, 536, 19, muted, true, 'center')
+      p.box(82, 550, 182, 32, 16, '#d9f2eb')
+      p.text(h.roles || '全分路', 173, 566, 18, teal, true, 'center', 166)
+      p.text('数据概览', 306, 298, 21, muted, true)
       const series = [
         ['胜率', h.winRate, teal, '#e4f7f1'],
         ['出场率', h.pickRate, blue, '#eaf1ff'],
         ['禁用率', h.banRate, coral, '#ffede8']
       ] as const
       series.forEach(([label, value, color, tint], i) => {
-        const x = 300 + i * 190
-        p.box(x, 330, 170, 170, 20, tint)
-        p.box(x, 330, 170, 6, 3, color)
-        p.text(label, x + 85, 365, 23, color, true, 'center', 140)
-        p.text(percent(value), x + 85, 418, 38, ink, true, 'center', 150)
-        p.bar(x + 20, 468, 130, value ?? 0, color)
+        const x = i === 0 ? 306 : 580 + (i - 1) * 144
+        const cardWidth = i === 0 ? 258 : 132
+        const c = p.ctx
+        c.fillStyle = i === 0 ? c.createLinearGradient(x, 330, x + cardWidth, 500) : tint
+        if (i === 0) {
+          const gradient = c.createLinearGradient(x, 330, x + cardWidth, 500)
+          gradient.addColorStop(0, '#12334a')
+          gradient.addColorStop(1, '#0b786f')
+          c.fillStyle = gradient
+        }
+        c.beginPath()
+        c.roundRect(x, 330, cardWidth, 170, 20)
+        c.fill()
+        p.box(x, 330, cardWidth, 6, 3, color)
+        p.text(i === 0 ? '核心胜率' : label, x + (i === 0 ? 24 : cardWidth / 2), 365, i === 0 ? 22 : 20, i === 0 ? '#b8eee2' : color, true, i === 0 ? 'left' : 'center', cardWidth - (i === 0 ? 36 : 18))
+        p.text(percent(value), x + (i === 0 ? 24 : cardWidth / 2), 420, i === 0 ? 46 : 30, i === 0 ? paper : ink, true, i === 0 ? 'left' : 'center', cardWidth - 20)
+        p.bar(x + (i === 0 ? 24 : 14), 468, i === 0 ? 210 : 104, value ?? 0, color)
       })
       if (!detail.length) return
-      p.box(300, 526, 568, 2, 0, line)
+      p.box(306, 526, 562, 2, 0, line)
       detail.forEach(([label, value], i) => {
-        const w = 568 / detail.length,
-          x = 300 + w * (i + 0.5)
+        const w = 562 / detail.length,
+          x = 306 + w * (i + 0.5)
         if (i) p.box(x - w / 2, 560, 2, 76, 0, line)
         p.text(String(label), x, 570, 21, muted, false, 'center')
         p.text(String(value), x, 620, 32, ink, true, 'center', w - 20)
