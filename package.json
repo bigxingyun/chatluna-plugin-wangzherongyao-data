@@ -38,7 +38,8 @@
     "service": {
       "optional": [
         "koishi",
-        "tools"
+        "tools",
+        "chatluna_storage"
       ]
     }
   },

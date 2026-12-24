@@ -46,7 +46,7 @@ npm install chatluna-plugin-wangzherongyao-data
 
 其他查询使用通用卡片。`loadIcons` 默认为 true，设为 false 可关闭头像和图标下载，改用首字占位。图标只从 `img.pvp.mcxssg.net` 的站内图片路径按需读取，最多缓存 80 张，成功缓存一小时，失败缓存一分钟。图片不随插件分发。
 
-图片模式依赖 `@napi-rs/canvas`、`image-size` 和系统中文字体，建议 Windows 使用微软雅黑，Linux 使用 Noto Sans CJK SC。若图片组件或字体不可用、排版超出限制或已有两张卡片同时生成，插件回退到文字。若平台本身无法投递图片，请使用 `文字` 后缀或将 `replyMode` 设为 `text`。渲染在本地完成，无需浏览器服务。
+图片模式依赖 `@napi-rs/canvas`、`image-size` 和系统中文字体，建议 Windows 使用微软雅黑，Linux 使用 Noto Sans CJK SC。ChatLuna v2 中会优先把 PNG 写入 `chatluna_storage`，再发送临时文件引用，避免把整张图片编码进命令消息。若图片组件或字体不可用、排版超出限制或已有两张卡片同时生成，插件回退到文字。若平台本身无法投递图片，请使用 `文字` 后缀或将 `replyMode` 设为 `text`。渲染在本地完成，无需浏览器服务。
 
 ## 查询用法
 

@@ -27,6 +27,7 @@ const toolArgs = Schema.object({
 interface Host {
   effect(setup: () => () => Promise<void>): void
   inject(keys: string[], apply: (ctx: Host) => void): void
+  get?<T>(service: string): T | undefined
   command(
     def: string,
     description: string,
@@ -45,6 +46,27 @@ interface Host {
   }
 }
 
+interface ImageStorage {
+  createTempFile(
+    buffer: Buffer,
+    filename: string,
+    options: { expireHours?: number; mimeType?: string }
+  ): Promise<{ id: string }>
+}
+
+async function imageSource(ctx: Host, png: Buffer): Promise<string> {
+  const storage = ctx.get?.<ImageStorage>('chatluna_storage')
+  if (storage !== undefined) {
+    try {
+      const file = await storage.createTempFile(png, 'wangzherongyao.png', { mimeType: 'image/png' })
+      return `storage://${file.id}`
+    } catch {
+      // A host without a working file route can still display the inline image.
+    }
+  }
+  return 'data:image/png;base64,' + png.toString('base64')
+}
+
 export function apply(ctx: Host, config: Config) {
   const client = new Client()
   const query = createQuery(client, config)
@@ -61,7 +83,7 @@ export function apply(ctx: Host, config: Config) {
           return answer.message === help ? help + '\n指令末尾加“图片”或“文字”可切换本次回复格式。' : answer.message
         if (image) {
           const png = await cards.render(answer)
-          if (png) return '<img src="data:image/png;base64,' + png.toString('base64') + '"/>'
+          if (png) return `<img src="${await imageSource(ctx, png)}"/>`
         }
         return render(answer)
       } catch (error) {
