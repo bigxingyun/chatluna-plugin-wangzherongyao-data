@@ -57,12 +57,25 @@ class Paint {
     max = width - 92
   ) {
     const c = this.ctx
-    this.font(size, bold)
+    let rendered = value
+    let renderedSize = size
+    this.font(renderedSize, bold)
+    if (c.measureText(rendered).width > max) {
+      renderedSize = Math.max(12, size * (max / c.measureText(rendered).width))
+      this.font(renderedSize, bold)
+      while (rendered.length > 1 && c.measureText(rendered).width > max) {
+        rendered = rendered.slice(0, -1)
+        if (c.measureText(rendered + '…').width <= max) {
+          rendered += '…'
+          break
+        }
+      }
+      if (rendered.length === 1 && c.measureText(rendered).width > max) rendered = '…'
+    }
     c.textBaseline = 'middle'
     c.textAlign = align
     c.fillStyle = color
-    if (c.measureText(value).width > max * 1.45) throw Error('Card label too wide')
-    c.fillText(value, x, y, max)
+    c.fillText(rendered, x, y, max)
   }
   box(x: number, y: number, w: number, h: number, r: number, fill: string) {
     if (w <= 0) return

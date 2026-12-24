@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Cards, outputMode } from '../lib/cards/index.js'
+import { drawCard } from '../lib/cards/draw.js'
 import { selectCjkFont } from '../lib/cards/draw.js'
 import { Icons } from '../lib/cards/icons.js'
 import { Config, apply } from '../lib/index.js'
@@ -171,7 +172,7 @@ test('unloading cancels a pending icon fetch', async (t) => {
   await done
   await client.close()
 })
-test('oversized layout falls back to original text and tools exclude image payloads', async (t) => {
+test('oversized labels fit inside cards and tools exclude image payloads', async (t) => {
   let command, tool, dispose
   const warnings = []
   const ctx = {
@@ -196,9 +197,71 @@ test('oversized layout falls back to original text and tools exclude image paylo
   apply(ctx, Config({ replyMode: 'image' }))
   t.after(() => dispose())
   const message = await command({}, long)
-  assert.match(message, /49\.12%/)
-  assert.match(warnings[0], /回退文字/)
+  assert.match(message, /^<img src="data:image\/png;base64,/)
+  assert.equal(warnings.length, 0)
   const result = await tool.run({ query: long + ' 图片' }, { signal: new AbortController().signal })
   assert.ok(!('card' in result))
   assert.equal(globalThis.fetch.mock.callCount(), 1)
+})
+
+test('long labels in hero, ranking and duel cards stay inside their layouts', async () => {
+  const long = '元流之子（非常非常长的测试英雄名称）'
+  const base = {
+    ok: true,
+    action: '英雄',
+    title: long + ' 数据详情标题也很长',
+    date: '2026-12-23',
+    rows: [],
+    notes: ['这是一条很长的说明文字，用来检查底部注释是否会碰到卡片边缘。'],
+    source: '天元之弈数据站这是很长的来源名称',
+    url: 'https://pvp.mcxssg.net/heroes/very-long-path-for-overflow-check'
+  }
+  const cards = [
+    {
+      ...base,
+      card: {
+        kind: 'hero',
+        mode: '巅峰千强',
+        hero: {
+          name: long,
+          roles: '中路/打野/发育路/游走',
+          winRate: 47.3,
+          pickRate: 12.01,
+          banRate: 2.39,
+          kda: 3.02,
+          join: 63.97,
+          damage: 5591,
+          economy: 614
+        }
+      }
+    },
+    {
+      ...base,
+      action: '榜单',
+      card: {
+        kind: 'ranking',
+        entries: Array.from({ length: 5 }, (_, i) => ({
+          name: long,
+          role: '对抗路/中路/发育路/打野/游走',
+          rate: 53 - i
+        }))
+      }
+    },
+    {
+      ...base,
+      action: '对比',
+      card: {
+        kind: 'compare',
+        heroes: [
+          { name: long, roles: '中路/打野/发育路', winRate: 47.3, pickRate: 12, banRate: 2 },
+          { name: long, roles: '对抗路/游走/打野', winRate: 49, pickRate: 4, banRate: 1 }
+        ]
+      }
+    }
+  ]
+  for (const answer of cards) {
+    const image = await loadImage(await drawCard(answer, new Map()))
+    assert.equal(image.width, 940)
+    assert.ok(image.height <= 3100)
+  }
 })
