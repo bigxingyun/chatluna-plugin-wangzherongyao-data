@@ -74,7 +74,7 @@ const bot = {
     return ['m1']
   }
 }
-async function dispatch(direct) {
+async function dispatch(direct, query = '小乔', expected = /小乔.*巅峰千强[\s\S]*47\.30%/) {
   const id = direct ? 'private' : 'group'
   const session = new Session(bot, {
     type: 'message',
@@ -85,7 +85,7 @@ async function dispatch(direct) {
     ...(!direct && { guild: { id } }),
     message: { id: 'msg-' + sent.length }
   })
-  session.content = '/王者 小乔'
+  session.content = '/王者 ' + query
   const previous = sent.length
   await new Promise((done, fail) => {
     const timer = setTimeout(() => fail(Error('message timeout')), 5000)
@@ -99,12 +99,23 @@ async function dispatch(direct) {
   })
   assert.equal(sent.length, previous + 1)
   assert.equal(sent.at(-1)[0], id)
-  assert.match(sent.at(-1)[1], /小乔.*巅峰千强[\s\S]*47\.30%/)
+  assert.match(sent.at(-1)[1], expected)
 }
 const original = globalThis.fetch
 let calls = 0
 try {
   globalThis.fetch = async (url) => {
+    if (url.pathname === '/api/allheroes') return Response.json([{ id: 106, name: '小乔', roles: '中路' }])
+    if (url.pathname === '/api/hero/lane-matchups') {
+      return Response.json({
+        heroId: 106,
+        position: 1,
+        baselineWinRate: 0.4801,
+        baselineMatches: 89184,
+        lanes: [{ position: 1, heroes: [{ heroName: '大乔', winRate: 0.4416, totalMatches: 4676 }] }],
+        synergyLanes: []
+      })
+    }
     assert.equal(url.pathname, '/api/herostats')
     calls++
     return Response.json([
@@ -132,6 +143,10 @@ try {
       const result = await ctx.tools.execute({ name, args: { query: '小乔' } })
       assert.equal(result.ok, true, JSON.stringify(result))
       assert.ok(sent.at(-1)[1].includes(result.value.rows[0]))
+      await dispatch(false, '克制 小乔 前3', /大乔.*44\.16%.*4676/)
+      const counters = await ctx.tools.execute({ name, args: { query: '克制 小乔 前3' } })
+      assert.equal(counters.value.statistics.entries[0].deltaPoints, -3.85)
+      assert.ok(sent.at(-1)[1].includes(counters.value.rows[1]))
       const off = ctx.on('chatluna/tool-authorize', () => ({ ok: false, reason: 'access denied' }))
       const denied = await ctx.tools.execute({ name, args: { query: '小乔 全分段' } })
       assert.equal(denied.error?.message, 'access denied')

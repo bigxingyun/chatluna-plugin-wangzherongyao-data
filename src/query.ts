@@ -1,9 +1,11 @@
 import { Client, origin, QueryError } from './client.js'
-import { builds, directory, matchup, positions, stats, tiers, type Stat } from './data.js'
+import { bp, builds, directory, globalStats, matchup, positions, stats, tiers, type Stat } from './data.js'
+import { relationBoard } from './relations.js'
 import {
   areas,
   beijing,
   help,
+  isRelation,
   lanes,
   metrics,
   modes,
@@ -73,12 +75,24 @@ export function createQuery(client: Client, settings: Settings) {
         ok: true as const,
         action: q.action,
         title,
-        date,
+        ...(date ? { date } : {}),
         rows,
         notes,
         source: '天元之弈数据站',
         url: origin + '/' + page
       }
+    }
+
+    if (q.action === '全局') {
+      const snap = await daily(q, (date) => client.get('global/winrate', { date }, globalStats, signal))
+      stale(snap.stale)
+      const { blue, red, seconds } = snap.data
+      const rows = ['蓝方胜率 ' + pct(blue) + '｜红方胜率 ' + pct(red)]
+      if (seconds !== undefined) {
+        const duration = Math.round(seconds)
+        rows.push('平均时长 ' + Math.floor(duration / 60) + ' 分 ' + (duration % 60) + ' 秒')
+      }
+      return result('全局数据', rows, snap.date, '')
     }
 
     if (q.action === '梯度') {
@@ -94,10 +108,38 @@ export function createQuery(client: Client, settings: Settings) {
       return result('梯度榜 · ' + (q.lane ?? '全部分路'), rows, snap.date, 'tier')
     }
 
-    if (q.action === '对位' || q.action === '出装' || (q.action === '英雄' && q.lane)) {
+    if (
+      isRelation(q.action) ||
+      q.action === 'BP' ||
+      q.action === '对位' ||
+      q.action === '出装' ||
+      (q.action === '英雄' && q.lane)
+    ) {
       const index = await client.get('allheroes', {}, directory, signal)
       stale(index.stale)
       const [a, b] = select(index.data)
+      if (isRelation(q.action)) {
+        const board = await relationBoard(client, a, q.action, q, settings.minMatches, signal)
+        stale(board.stale)
+        notes.push(...board.notes)
+        return { ...result(board.title, board.rows, undefined, 'battle'), statistics: board.statistics }
+      }
+      if (q.action === 'BP') {
+        const snap = await daily(q, (date) =>
+          client.get('hero/bp', { heroId: a.id, date }, (value) => bp(value, a.id, date), signal)
+        )
+        stale(snap.stale)
+        const { sides, early, late, orders } = snap.data
+        const rows = sides.map(
+          (s, i) =>
+            (i === 0 ? '蓝方' : '红方') + '｜胜率 ' + pct(s.win) + '　选用 ' + pct(s.pick) + '　禁用 ' + pct(s.ban)
+        )
+        rows.push('先选胜率 ' + pct(early) + '｜后选胜率 ' + pct(late))
+        if (orders.length)
+          rows.push('选人顺序 · 胜率 / 选用率', ...orders.map((o) => o.label + '　' + pct(o.win) + ' / ' + pct(o.pick)))
+        notes.push('按站点 BP 口径统计，不支持分段筛选。')
+        return result(a.name + ' · BP 分析', rows, snap.date)
+      }
       if (q.action === '对位') {
         const common = (Object.keys(lanes) as (keyof typeof lanes)[]).filter(
           (k) => a.roles.split('/').includes(k) && b.roles.split('/').includes(k)
@@ -120,7 +162,7 @@ export function createQuery(client: Client, settings: Settings) {
               (h, i) => h.name + '方胜率 ' + pct(data.sides[i].winRate) + '｜较自身基准 ' + diff(data.sides[i].delta)
             )
           : ['未找到匹配对局。']
-        notes.push('统计整场胜负，站点未提供具体周期。')
+        notes.push('阵容查询统计整场胜负，样本与分路榜可能不同，站点未提供具体周期。')
         if (data.count && data.count < 30) notes.push('样本不足 30 场，请谨慎参考。')
         return result(
           a.name + ' vs ' + b.name + ' · ' + position + ' · ' + data.count + ' 场',

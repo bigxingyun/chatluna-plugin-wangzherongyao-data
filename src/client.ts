@@ -15,6 +15,9 @@ const lifetimes = {
   herostats: hour,
   'global/tier': hour,
   'hero/equip': hour,
+  'hero/lane-matchups': hour / 4,
+  'hero/bp': hour,
+  'global/winrate': hour,
   'match/find': hour / 4,
   'herostats/combined': hour
 }
@@ -120,6 +123,8 @@ export class Client {
       })
       if (!response.ok) {
         await response.body?.cancel()
+        if (response.status === 404 && path === 'hero/lane-matchups')
+          throw new QueryError('该英雄在此分路暂无对位和搭配数据。')
         if ([429, 503].includes(response.status)) {
           const retry = response.headers.get('retry-after') ?? ''
           const seconds = Number(retry) || (Date.parse(retry) - Date.now()) / 1000 || 0

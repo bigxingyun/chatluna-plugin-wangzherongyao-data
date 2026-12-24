@@ -53,6 +53,132 @@ test('five modes, mixed units, pinyin, alias and exact zero', async (t) => {
   assert.match(await reply('战力 小乔 安卓Q区'), /18117.*16122/)
   assert.equal(requests.length, 5)
 })
+function laneData(position = 1, heroId = 106) {
+  return {
+    heroId,
+    position,
+    baselineWinRate: 0.4801,
+    baselineMatches: 89184,
+    lanes: [
+      { position: 3, heroes: [{ heroName: '异路', winRate: 0.1, totalMatches: 200 }] },
+      {
+        position,
+        heroes: [
+          { heroName: '少样本', winRate: 0.1, totalMatches: 99 },
+          { heroName: '王昭君', winRate: 0.4575, totalMatches: 811 },
+          { heroName: '大乔', winRate: 0.4416, totalMatches: 4676 },
+          { heroName: '沈梦溪', winRate: 0.4868, totalMatches: 11721 },
+          { heroName: '相同', winRate: 0.4801, totalMatches: 111 },
+          { heroName: '妲己', winRate: 0.5542, totalMatches: 498 }
+        ]
+      }
+    ],
+    synergyLanes: [
+      { position: 4, heroes: [{ heroName: '鬼谷子', winRate: 0.5381, totalMatches: 2163 }] },
+      { position: 3, heroes: [{ heroName: '打野队友', winRate: 0.55, totalMatches: 100 }] }
+    ]
+  }
+}
+function relationSetup(t, data = laneData(), config = {}) {
+  return setup(t, (url) => (url.pathname === '/api/allheroes' ? json(dir) : json(data)), config)
+}
+test('direction, selected lane, threshold, delta and one shared response', async (t) => {
+  const { query, reply, requests } = relationSetup(t)
+  const counters = await query('克制 小乔 前1')
+  assert.equal(counters.statistics.hero, '小乔')
+  assert.deepEqual(counters.statistics.entries, [
+    { name: '大乔', lane: '中路', winRatePercent: 44.16, deltaPoints: -3.85, matches: 4676 }
+  ])
+  const strong = await reply('优势 小乔')
+  assert.match(strong, /妲己.*\+7\.41.*498[\s\S]*沈梦溪/)
+  assert.doesNotMatch(strong, /王昭君|大乔|相同/)
+  assert.match(await reply('搭配 小乔 游走'), /鬼谷子.*53\.81%/)
+  assert.doesNotMatch(await reply('搭配 小乔 队友辅助'), /打野队友/)
+  assert.match(await reply('搭配 小乔'), /打野队友.*100 场/)
+  assert.equal(requests.length, 2)
+})
+test('multi-role selection must be explicit and position zero survives', async (t) => {
+  const { reply, requests } = relationSetup(t, laneData(0, 518), { minMatches: 500 })
+  assert.match(await reply('克制 马超'), /请指定马超的分路/)
+  assert.equal(requests.length, 1)
+  assert.match(await reply('搭配 马超 上路 队友游走'), /鬼谷子/)
+  assert.equal(requests.at(-1).searchParams.get('position'), '0')
+  assert.match(await reply('搭配 马超 对抗路 队友打野'), /暂无符合/)
+  assert.match(await reply('搭配 马超 对抗路 队友上路'), /不同分路/)
+  assert.equal(requests.length, 2)
+})
+test('reject unsupported filters without HTTP', async (t) => {
+  const { query, requests } = relationSetup(t)
+  for (const text of [
+    '克制 小乔 2026-01-01',
+    '优势 小乔 全分段',
+    '搭配 小乔 队友上单之外',
+    '全局 中路',
+    'bp 小乔 1350+',
+    '克制 小乔 队友游走'
+  ]) {
+    assert.equal((await query(text)).ok, false)
+  }
+  assert.equal(requests.length, 0)
+})
+test('missing baseline, wrong hero, invalid counts and HTTP 404', async (t) => {
+  const data = laneData()
+  for (const changed of [{ baselineWinRate: null }, { heroId: 1 }, { position: 0 }, { baselineMatches: -1 }]) {
+    const { query } = relationSetup(t, { ...data, ...changed })
+    assert.equal((await query('克制 小乔')).ok, false)
+  }
+  const { reply } = setup(t, (url) =>
+    url.pathname === '/api/allheroes' ? json(dir) : new Response(null, { status: 404 })
+  )
+  assert.match(await reply('克制 小乔'), /暂无对位/)
+})
+test('BP fields are percentages; keep zeroes and reject mismatched dates', async (t) => {
+  const { reply } = setup(t, (url) =>
+    json(
+      url.pathname === '/api/allheroes'
+        ? dir
+        : {
+            heroId: 106,
+            queryEndDate: '2026-01-01',
+            overallStats: {
+              blueSideWinRate: 46.71,
+              blueSideBanRate: 0,
+              earlyPickWinRate: 45.96,
+              latePickWinRate: 48.15
+            },
+            pickOrderStats: [{ slotLabel: '红方5楼', winRate: 49.75, pickRate: 15.96 }]
+          }
+    )
+  )
+  const text = await reply('bp 小乔 2026-01-01')
+  assert.match(text, /蓝方.*46\.71%.*0\.00%/)
+  assert.match(text, /红方5楼.*49\.75%.*15\.96%/)
+  assert.match(await reply('BP 小乔 2026-01-02'), /格式/)
+})
+test('global summary converts seconds, honours empty days and explicit dates', async (t) => {
+  const { reply, requests } = setup(t, (url) =>
+    json(
+      url.searchParams.get('date') === beijing(2)
+        ? { blueTeamWinRate: 49.94, redTeamWinRate: 50.06, averageDurationInSeconds: 805 }
+        : null
+    )
+  )
+  assert.match(await reply('全局'), /49\.94%.*50\.06%[\s\S]*13 分 25 秒/)
+  assert.match(await reply('全局 2020-01-01'), /暂无数据/)
+  assert.equal(requests.length, 3)
+})
+test('slot-only equipment never presented as a full build', async (t) => {
+  const { reply } = setup(t, (url) =>
+    json(
+      url.pathname === '/api/allheroes'
+        ? dir
+        : {
+            topItemsBySlot: [{ slot: 1, topItems: [{ equipName: '抵抗之靴' }] }]
+          }
+    )
+  )
+  assert.match(await reply('出装 小乔'), /1号位 抵抗之靴[\s\S]*不能视为一整套/)
+})
 test('same snapshot across commands, tag filters, low picks and limits', async (t) => {
   const { reply, requests } = setup(t)
   const [a, b, c] = await Promise.all(['榜单 中路 胜率 前2', '胜率榜 上路', '禁用榜'].map(reply))

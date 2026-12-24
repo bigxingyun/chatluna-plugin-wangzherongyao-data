@@ -5,7 +5,24 @@ export const modes = { 全分段: 1, '1350+': 3, 顶端排位: 4, 顶端巅峰: 
 export const lanes = { 对抗路: 0, 中路: 1, 发育路: 2, 打野: 3, 游走: 4 }
 export const metrics = { 胜率: 'winRate', 出场率: 'pickRate', 禁用率: 'banRate' } as const
 export const areas = { Q区平均: 'q', 安卓Q区: 'aq', 苹果Q区: 'iq', 安卓V区: 'av', 苹果V区: 'iv' }
-export const actions = ['英雄', '对比', '榜单', '梯度', '战力', '出装', '对位'] as const
+const requiredHeroes = {
+  英雄: 1,
+  对比: 2,
+  榜单: 0,
+  梯度: 0,
+  战力: 1,
+  出装: 1,
+  对位: 2,
+  克制: 1,
+  优势: 1,
+  搭配: 1,
+  BP: 1,
+  全局: 0
+}
+export type Relation = '克制' | '优势' | '搭配'
+export function isRelation(action: string): action is Relation {
+  return action === '克制' || action === '优势' || action === '搭配'
+}
 export type Mode = keyof typeof modes
 export type Lane = keyof typeof lanes
 export interface Settings {
@@ -13,6 +30,7 @@ export interface Settings {
   limit: number
   aliases: Record<string, string>
   aiTool: boolean
+  minMatches: number
 }
 
 const synonyms = new Map(
@@ -62,8 +80,11 @@ export const help = [
   '王者 梯度 发育路  /  王者 战力 小乔 安卓Q区',
   '战力区服：' + Object.keys(areas).join('、'),
   '王者 出装 小乔  /  王者 对位 弈星 沈梦溪 中路',
+  '王者 克制 小乔（谁克制她） / 王者 优势 小乔（她好打谁）',
+  '王者 搭配 马超 对抗路 队友游走 前3',
+  '王者 BP 小乔  /  王者 全局',
   '英雄、对比、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
-  '除对位外可加日期 YYYY-MM-DD。英雄支持拼音、首字母和别名。'
+  '对位、克制、优势、搭配使用站点默认周期，其他查询可加 YYYY-MM-DD。支持拼音、首字母和别名。'
 ].join('\n')
 
 export function beijing(daysAgo = 0, now = Date.now()) {
@@ -96,11 +117,12 @@ export function parseInput(text: string, settings: Settings) {
   if (!first || ['帮助', 'help'].includes(first)) return
   const chart = charts.get(first)
   if (chart) tokens.splice(0, 1, '榜单', chart)
-  const action = actions.find((k) => k === tokens[0]) ?? '英雄'
-  if (tokens[0] === action) tokens.shift()
+  const verb = tokens[0].toUpperCase()
+  const action = has(requiredHeroes, verb) ? verb : '英雄'
+  if (verb === action) tokens.shift()
 
   const heroes: string[] = []
-  let mode: Mode | undefined, lane: Lane | undefined, date: string | undefined
+  let mode: Mode | undefined, lane: Lane | undefined, partner: Lane | undefined, date: string | undefined
   let metric: keyof typeof metrics | undefined, area: keyof typeof areas | undefined
   let limit: number | undefined,
     includeLow = false
@@ -115,8 +137,13 @@ export function parseInput(text: string, settings: Settings) {
     if (has(modes, word)) {
       only('分段', ['英雄', '对比', '榜单'].includes(action))
       mode = word
+    } else if (word.startsWith('队友')) {
+      only('队友分路', action === '搭配')
+      const role = synonyms.get(word.slice(2)) ?? word.slice(2)
+      if (!has(lanes, role)) throw new QueryError('请填写队友分路，例如“队友游走”。')
+      partner = role
     } else if (has(lanes, word)) {
-      only('分路', ['英雄', '榜单', '梯度', '对位', '出装'].includes(action))
+      only('分路', isRelation(action) || ['英雄', '榜单', '梯度', '对位', '出装'].includes(action))
       lane = word
     } else if (has(metrics, word)) {
       only('排序指标', action === '榜单')
@@ -125,25 +152,25 @@ export function parseInput(text: string, settings: Settings) {
       only('区服', action === '战力')
       area = word
     } else if (/^前\d+$/.test(word)) {
-      only('条数', action === '榜单' || action === '梯度')
+      only('条数', isRelation(action) || action === '榜单' || action === '梯度')
       limit = Number(word.slice(1))
       if (limit < 1 || limit > 20) throw new QueryError('榜单条数范围为 1–20。')
     } else if (word === '含低出场') {
       only('低出场选项', action === '榜单')
       includeLow = true
     } else if (/^\d{4}[-/]|^\d{8}$/.test(word)) {
-      only('日期', action !== '对位')
+      only('日期', action !== '对位' && !isRelation(action))
       date = checkDate(word)
     } else heroes.push(word)
   }
   if (lane && action === '英雄' && mode) throw new QueryError('分路详情没有分段筛选，请只指定分路或分段。')
-  const required = { 英雄: 1, 对比: 2, 对位: 2, 梯度: 0, 榜单: 0, 出装: 1, 战力: 1 }[action]
-  if (heroes.length !== required) throw new QueryError('请检查英雄数量和参数，用“王者 帮助”查看示例。')
+  if (heroes.length !== requiredHeroes[action]) throw new QueryError('请检查英雄数量和参数，用“王者 帮助”查看示例。')
   return {
     action,
     heroes,
     date,
     lane,
+    partner,
     mode: mode ?? settings.defaultMode,
     metric: metric ?? '胜率',
     area: area ?? 'Q区平均',

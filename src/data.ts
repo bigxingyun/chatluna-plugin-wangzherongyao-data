@@ -81,7 +81,8 @@ export function positions(input: unknown) {
 
 export function builds(input: unknown) {
   const data = row(input)
-  const first = list(data.topFullBuilds)[0]
+  if (!('topFullBuilds' in data || 'topItemsBySlot' in data)) throw invalid()
+  const first = list(data.topFullBuilds ?? [])[0]
   if (first) {
     const items = list(first.build).map((item) => text(item.equipName))
     if (items.length)
@@ -98,10 +99,15 @@ export function builds(input: unknown) {
   if (items.length) return { items, complete: false }
 }
 
+function countOf(value: unknown) {
+  const count = num(value)
+  if (!Number.isSafeInteger(count) || count < 0) throw invalid()
+  return count
+}
+
 export function matchup(input: unknown) {
   const data = row(input)
-  const count = num(data.totalMatchesFound)
-  if (!Number.isSafeInteger(count) || count < 0) throw invalid()
+  const count = countOf(data.totalMatchesFound)
   const comparisons = list(data.heroComparisons ?? [])
   const sides = [1, 2].map((team) => {
     const side = comparisons.find((r) => r.team === team)
@@ -109,4 +115,67 @@ export function matchup(input: unknown) {
     return { winRate: rate(data['camp' + team + 'WinRate'], 100), delta: delta === undefined ? undefined : delta * 100 }
   })
   return { count, sides }
+}
+
+export function relations(input: unknown, heroId: number, position: number) {
+  const data = row(input)
+  if (data.heroId !== heroId || data.position !== position) throw invalid()
+  function groups(raw: unknown) {
+    return list(raw).flatMap((group) => {
+      const lane = countOf(group.position)
+      if (lane > 4) throw invalid()
+      return list(group.heroes).flatMap((hero) => {
+        const winRate = rate(hero.winRate, 100)
+        if (winRate === undefined) return []
+        return [{ name: text(hero.heroName), position: lane, winRate, count: countOf(hero.totalMatches) }]
+      })
+    })
+  }
+  return {
+    baseline: rate(data.baselineWinRate, 100),
+    total: countOf(data.baselineMatches),
+    opponents: groups(data.lanes),
+    partners: groups(data.synergyLanes)
+  }
+}
+
+export function bp(input: unknown, heroId: number, date: string) {
+  const data = row(input)
+  if (data.heroId !== heroId || (data.queryEndDate && data.queryEndDate !== date)) throw invalid()
+  if (data.overallStats === null) return
+  const overall = row(data.overallStats)
+  const sides = ['blue', 'red'].map((key) => ({
+    win: rate(overall[key + 'SideWinRate']),
+    pick: rate(overall[key + 'SidePickRate']),
+    ban: rate(overall[key + 'SideBanRate'])
+  }))
+  const early = rate(overall.earlyPickWinRate)
+  const late = rate(overall.latePickWinRate)
+  const orders = list(data.pickOrderStats ?? [])
+    .slice(0, 10)
+    .map((slot) => ({
+      label: text(slot.slotLabel),
+      win: rate(slot.winRate),
+      pick: rate(slot.pickRate)
+    }))
+  if (
+    !orders.length &&
+    early === undefined &&
+    late === undefined &&
+    sides.every((s) => s.win === undefined && s.pick === undefined && s.ban === undefined)
+  )
+    return
+  return { sides, early, late, orders }
+}
+
+export function globalStats(input: unknown) {
+  if (input == null) return
+  const data = row(input)
+  if (!['blueTeamWinRate', 'redTeamWinRate', 'averageDurationInSeconds'].some((k) => k in data)) throw invalid()
+  const blue = rate(data.blueTeamWinRate)
+  const red = rate(data.redTeamWinRate)
+  const seconds = optional(data.averageDurationInSeconds)
+  if (seconds !== undefined && seconds < 0) throw invalid()
+  if (blue === undefined && red === undefined && seconds === undefined) return
+  return { blue, red, seconds }
 }
