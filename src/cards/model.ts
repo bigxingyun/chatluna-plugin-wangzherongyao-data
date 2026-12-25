@@ -2,6 +2,7 @@ import type { Hero } from '../input.js'
 import type { Stat } from '../data.js'
 import type { Answer } from '../query.js'
 import type { compareDates } from '../changes.js'
+import type { heroTrend } from '../trend.js'
 
 export interface Portrait {
   name: string
@@ -15,6 +16,7 @@ export interface Rank extends Portrait {
   rate?: number
 }
 export type Layout =
+  | ({ kind: 'trend'; icon?: string } & Awaited<ReturnType<typeof heroTrend>>['statistics'])
   | { kind: 'hero'; hero: Stat; mode: string }
   | { kind: 'build'; hero: Hero; items: Portrait[]; complete: boolean; skill?: string; skillIcon?: string }
   | { kind: 'ranking'; entries: Rank[] }
@@ -30,6 +32,8 @@ export type Layout =
 export type Success = Extract<Answer, { ok: true }>
 export function assets(layout?: Layout): (string | undefined)[] {
   switch (layout?.kind) {
+    case 'trend':
+      return [layout.icon]
     case 'hero':
       return [layout.hero.icon]
     case 'ranking':

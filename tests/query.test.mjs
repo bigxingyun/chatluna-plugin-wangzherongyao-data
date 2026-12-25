@@ -63,6 +63,51 @@ test('natural-language hero phrases preserve explicit query semantics', () => {
   assert.equal(parseInput('中路胜率榜前5', settings).lane, '中路')
   assert.equal(parseInput('小乔和沈梦溪对比', settings).action, '对比')
 })
+test('trend spans seven dates by ID, keeps gaps and zero, reuses snapshots', async (t) => {
+  const { query, requests } = setup(t, (url) => {
+    const date = url.searchParams.get('date')
+    if (date === '2025-12-30') return json([])
+    if (date === '2026-01-01') return json([{ ...sample[0], heroId: 999 }])
+    return json([{ ...sample[0], heroName: date === '2026-01-03' ? '小乔' : '旧名',
+      winRate: date === '2025-12-28' ? 46.1 : 47.3, banRate: 0,
+      pickRate: date === '2025-12-28' ? null : 6 }])
+  })
+  const [a, b] = await Promise.all(['趋势 xq 1350+', '趋势 小乔 1350+ 禁用率'].map((s) => query(s + ' 2026-01-03')))
+  assert.equal(a.card.kind, 'trend')
+  assert.equal(a.startDate, '2025-12-28')
+  assert.deepEqual(a.statistics.series[0].values, [46.1, 47.3, null, 47.3, null, 47.3, 47.3])
+  assert.deepEqual(a.statistics.series.map((s) => s.deltaPoints), [1.2, null, 0])
+  assert.deepEqual(b.statistics.series, [a.statistics.series[2]])
+  assert.match(render(a), /12-28｜46.10%｜暂无｜0.00%[\s\S]*胜率 \+1.20/)
+  await query('小乔 1350+ 2025-12-29')
+  assert.equal(requests.length, 7)
+  assert.ok(requests.every((r) => r.searchParams.get('gameMode') === '3'))
+})
+
+test('trend phrases, fallback across leap day, explicit date and incompatible options', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2024-03-01T16:05:00Z'))
+  const { query, requests, reply } = setup(t, (url) => json(url.searchParams.get('date') === '2024-03-01' ? [] : sample))
+  for (const input of ['趋势 小乔 胜率 出场率', '趋势 小乔 中路', '趋势 小乔 昨天 前天', '趋势 小乔 前5'])
+    assert.equal((await query(input)).ok, false)
+  assert.equal(requests.length, 0)
+  const a = await query('小乔近7天胜率趋势')
+  assert.equal(a.date, '2024-02-29')
+  assert.equal(a.startDate, '2024-02-23')
+  assert.equal(a.statistics.series.length, 1)
+  assert.equal(a.statistics.series[0].label, '胜率')
+  assert.equal((await query('小乔的走势')).statistics.series.length, 3)
+  assert.match(await reply('趋势 小乔 昨天'), /2024-03-01 暂无数据/)
+  assert.match(await reply('趋势 元流之子(法师) 禁用率'), /没有可用的禁用率/)
+  assert.equal(requests.length, 8)
+})
+
+test('trend stops on throttling and propagates cancellation', async (t) => {
+  const { query, requests, reply } = setup(t, () => requests.length === 1 ? json(sample) : new Response(null, { status: 429 }))
+  assert.match(await reply('趋势 小乔'), /限流/)
+  assert.equal(requests.length, 2)
+  await assert.rejects(query('趋势 小乔', AbortSignal.abort()), { name: 'AbortError' })
+})
+
 function laneData(position = 1, heroId = 106) {
   return {
     heroId,

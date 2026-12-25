@@ -13,7 +13,7 @@ export const Config: Schema<Config> = Schema.object({
   loadIcons: Schema.boolean().default(true).description('图片模式从天元之弈加载英雄头像和装备图标'),
   defaultMode: Schema.union(Object.keys(modes) as (keyof typeof modes)[])
     .default('巅峰千强')
-    .description('英雄、对比、变化与榜单的默认分段'),
+    .description('英雄、对比、趋势、变化与榜单的默认分段'),
   limit: Schema.natural().min(1).max(20).default(5).description('榜单和梯度默认条数'),
   minMatches: Schema.natural().min(1).default(100).description('克制、优势、搭配榜中每组英雄的最低对局场数'),
   aliases: Schema.dict(Schema.string()).default({}).description('英雄别名，填写简称和站点完整英雄名'),

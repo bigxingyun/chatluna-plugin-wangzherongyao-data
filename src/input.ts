@@ -8,6 +8,7 @@ export const areas = { Q区平均: 'q', 安卓Q区: 'aq', 苹果Q区: 'iq', 安�
 const requiredHeroes = {
   英雄: 1,
   对比: 2,
+  趋势: 1,
   变化: 1,
   涨幅榜: 0,
   跌幅榜: 0,
@@ -91,6 +92,8 @@ export const help = [
   '王者 小乔  /  王者 英雄 小乔 中路',
   '王者 小乔胜率多少  /  王者 谁克制小乔  /  王者 小乔怎么出装',
   '王者 对比 小乔 沈梦溪 1350+',
+  '王者 趋势 小乔  /  王者 小乔近7天胜率趋势  /  王者 趋势 小乔 出场率 1350+ 昨天',
+  '趋势展示截至指定日期的 7 天榜单，可单选胜率、出场率或禁用率。',
   '王者 变化 小乔  /  王者 涨幅榜 中路 胜率 前5  /  王者 跌幅榜 出场率',
   '变化和涨跌榜默认与 7 天前比较，可指定结束日，或依次填写起止日期。',
   '王者 榜单 打野 胜率 前5  /  王者 禁用榜',
@@ -100,7 +103,7 @@ export const help = [
   '王者 克制 小乔（谁克制她） / 王者 优势 小乔（她好打谁）',
   '王者 搭配 马超 对抗路 队友游走 前3',
   '王者 BP 小乔  /  王者 全局',
-  '英雄、对比、变化、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
+  '英雄、对比、趋势、变化、榜单支持 ' + Object.keys(modes).join('、') + '，千强榜可加“含低出场”。',
   '对位、克制、优势、搭配使用站点默认周期，其他查询可加 YYYY-MM-DD、昨天或前天。支持拼音、首字母和别名。'
 ].join('\n')
 
@@ -133,6 +136,8 @@ function phrase(text: string) {
   if (vs) return '对比 ' + vs[1] + ' ' + vs[2]
   const counter = /^谁(?:能)?克制\s*(\S+)$/.exec(query)
   if (counter) return '克制 ' + counter[1]
+  const trend = /^(\S+?)\s*(?:的\s*)?(?:(?:最近|近)(?:7天|七天|一周)\s*)?(胜率|出场率|禁用率)?(?:趋势|走势)$/.exec(query)
+  if (trend && !has(requiredHeroes, trend[1])) return ['趋势', trend[1], trend[2]].filter(Boolean).join(' ')
   const suffix = /^(\S+?)\s*(?:的\s*)?(被谁克制|克制谁|和谁搭配|怎么出装|出装|战力|胜率|出场率|禁用率)(?:是多少|多少)?$/.exec(query)
   if (suffix && !has(requiredHeroes, suffix[1])) {
     const [, hero, ask] = suffix
@@ -178,7 +183,7 @@ export function parseInput(text: string, settings: Settings) {
   for (const token of tokens) {
     const word = synonyms.get(token) ?? token
     if (has(modes, word)) {
-      only('分段', ranking || ['英雄', '对比', '变化'].includes(action))
+      only('分段', ranking || ['英雄', '对比', '变化', '趋势'].includes(action))
       mode = word
     } else if (word.startsWith('队友')) {
       only('队友分路', action === '搭配')
@@ -189,7 +194,7 @@ export function parseInput(text: string, settings: Settings) {
       only('分路', ranking || isRelation(action) || ['英雄', '梯度', '对位', '出装'].includes(action))
       lane = word
     } else if (has(metrics, word)) {
-      only('排序指标', ranking)
+      only(action === '趋势' ? '趋势指标' : '排序指标', ranking || action === '趋势')
       metric = word
     } else if (has(areas, word)) {
       only('区服', action === '战力')
@@ -221,6 +226,7 @@ export function parseInput(text: string, settings: Settings) {
     partner,
     mode: mode ?? settings.defaultMode,
     metric: metric ?? '胜率',
+    trendMetric: action === '趋势' ? metric : undefined,
     area: area ?? 'Q区平均',
     limit: limit ?? settings.limit,
     includeLow

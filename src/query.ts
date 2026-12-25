@@ -2,6 +2,7 @@ import { Client, origin, QueryError } from './client.js'
 import { bp, builds, directory, globalStats, matchup, positions, stats, tiers, type Stat } from './data.js'
 import { relationBoard } from './relations.js'
 import { compareDates } from './changes.js'
+import { heroTrend } from './trend.js'
 import type { Layout } from './cards/model.js'
 import {
   areas,
@@ -23,6 +24,7 @@ const diff = (n?: number) => (n === undefined ? '暂无' : (n > 0 ? '+' : '') + 
 const scopeNote = '千强胜率按版本累计，样本含较低分段。'
 type Snapshot<T> = { data: T; stale?: number }
 type Statistics =
+  | Awaited<ReturnType<typeof heroTrend>>['statistics']
   | ReturnType<typeof compareDates>['statistics']
   | Awaited<ReturnType<typeof relationBoard>>['statistics']
 
@@ -227,6 +229,14 @@ export function createQuery(client: Client, settings: Settings) {
     const snap = await daily(q, getStats)
     stale(snap.stale, snap.date)
     if (mode === '巅峰千强') notes.push(scopeNote)
+    if (q.action === '趋势') {
+      const [hero] = select(snap.data)
+      const trend = await heroTrend(q, hero, snap.date, getStats, stale)
+      notes.push(...trend.notes)
+      const title = hero.name + ' · ' + mode + ' · 近7天' + (q.trendMetric ?? '') + '趋势'
+      const card: Layout = { kind: 'trend', ...trend.statistics, icon: hero.icon }
+      return result(title, trend.rows, snap.date, 'heroes', card, trend.statistics)
+    }
     if (q.action === '变化' || q.action === '涨幅榜' || q.action === '跌幅榜') {
       const hero = q.action === '变化' ? select(snap.data)[0] : undefined
       const start = q.startDate ?? beijing(7, Date.parse(snap.date))

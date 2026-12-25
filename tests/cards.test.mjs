@@ -77,6 +77,8 @@ test('all layouts produce decodable PNG including 20 rows and no icons', async (
   })
   for (const text of [
     '小乔',
+    '趋势 元流之子(法师)',
+    '趋势 小乔 禁用率',
     '变化 小乔',
     '对比 元流之子(法师) 小乔',
     '出装 小乔',

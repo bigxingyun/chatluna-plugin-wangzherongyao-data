@@ -157,6 +157,7 @@ try {
     const png = process.env.WZRY_TEXT_ONLY ? /小乔.*巅峰千强/ : /^\[PNG\]$/
     if (round === 3) {
       await dispatch(true, '小乔', png)
+      await dispatch(false, '趋势 小乔', png)
       await dispatch(false, '小乔 文字')
       await dispatch(false, '小乔 2099-01-01', /非未来日期/)
       await dispatch(false, '帮助', /图片.*文字/)
@@ -176,6 +177,11 @@ try {
       assert.equal(changes.value.statistics.entries[0].deltaPoints, 0)
       assert.ok(sent.at(-1)[1].includes(changes.value.rows[0]))
       assert.equal('card' in changes.value, false)
+      await dispatch(false, '小乔近7天胜率趋势', /近7天胜率趋势.*→[\s\S]*47\.30%/)
+      const trend = await ctx.tools.execute({ name, args: { query: '趋势 小乔 胜率 图片' } })
+      assert.deepEqual(trend.value.statistics.series[0].values, Array(7).fill(47.3))
+      assert.ok(sent.at(-1)[1].includes(trend.value.rows[1]))
+      assert.equal('card' in trend.value, false)
       await dispatch(false, '克制 小乔 前3', /大乔.*44\.16%.*4676/)
       const counters = await ctx.tools.execute({ name, args: { query: '克制 小乔 前3' } })
       assert.equal(counters.value.statistics.entries[0].deltaPoints, -3.85)
@@ -185,7 +191,7 @@ try {
       assert.equal(denied.error?.message, 'access denied')
       off()
     } else if (round === 3) assert.ok(!ctx.tools.list().some((t) => t.name === name))
-    assert.equal(calls, [1, 3, 5, 6][round])
+    assert.equal(calls, [1, 9, 17, 24][round])
     await ctx.loader.root.remove('wzry')
     await ctx.loader.await()
     assert.deepEqual(commands(), baseline)

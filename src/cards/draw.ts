@@ -134,6 +134,9 @@ function frame(p: Paint, a: Success, height: number, foot: number, notes: string
   c.fillStyle = bg
   c.fillRect(0, 0, width, 265)
   c.save()
+  c.beginPath()
+  c.rect(0, 0, width, 265)
+  c.clip()
   c.strokeStyle = '#77ddce25'
   for (let i = 0; i < 6; i++) {
     c.beginPath()
@@ -179,17 +182,19 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
     ['分均经济', h.economy]
   ].filter(([, n]) => n !== undefined)
   return {
-    bottom: detail.length ? 688 : 574,
+    bottom: detail.length ? 668 : 610,
     draw() {
       heading(p, h.name, [h.roles, layout.mode].filter(Boolean).join('   /   '))
       p.box(36, 275, 868, this.bottom - 275, 28, '#fbfdfd')
-      p.box(64, 306, 222, 266, 28, '#edf7f5')
+      p.box(64, 306, 222, 280, 28, '#edf7f5')
       p.box(76, 318, 198, 198, 32, '#d8f6ef')
       p.portrait(h, 84, 326, 182, 32)
-      p.text('英雄档案', 175, 536, 19, muted, true, 'center')
-      p.box(82, 550, 182, 32, 16, '#d9f2eb')
-      p.text(h.roles || '全分路', 173, 566, 18, teal, true, 'center', 166)
-      p.text('数据概览', 306, 298, 21, muted, true)
+      p.text('英雄档案', 175, 533, 19, muted, true, 'center')
+      p.box(84, 550, 182, 28, 14, '#d9f2eb')
+      p.text(h.roles || '全分路', 175, 564, 18, teal, true, 'center', 166)
+      p.ctx.save()
+      if (!detail.length) p.ctx.translate(0, 47)
+      p.text('数据概览', 306, 303, 21, muted, true)
       const series = [
         ['胜率', h.winRate, teal, '#e4f7f1'],
         ['出场率', h.pickRate, blue, '#eaf1ff'],
@@ -199,7 +204,7 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
         const x = i === 0 ? 306 : 580 + (i - 1) * 144
         const cardWidth = i === 0 ? 258 : 132
         const c = p.ctx
-        c.fillStyle = i === 0 ? c.createLinearGradient(x, 330, x + cardWidth, 500) : tint
+        c.fillStyle = tint
         if (i === 0) {
           const gradient = c.createLinearGradient(x, 330, x + cardWidth, 500)
           gradient.addColorStop(0, '#12334a')
@@ -211,9 +216,10 @@ function heroPanel(p: Paint, layout: Extract<Layout, { kind: 'hero' }>) {
         c.fill()
         p.box(x, 330, cardWidth, 6, 3, color)
         p.text(i === 0 ? '核心胜率' : label, x + (i === 0 ? 24 : cardWidth / 2), 365, i === 0 ? 22 : 20, i === 0 ? '#b8eee2' : color, true, i === 0 ? 'left' : 'center', cardWidth - (i === 0 ? 36 : 18))
-        p.text(percent(value), x + (i === 0 ? 24 : cardWidth / 2), 420, i === 0 ? 46 : 30, i === 0 ? paper : ink, true, i === 0 ? 'left' : 'center', cardWidth - 20)
+        p.text(percent(value), x + (i === 0 ? 24 : cardWidth / 2), 420, i === 0 ? 46 : 30, i === 0 ? paper : ink, true, i === 0 ? 'left' : 'center', cardWidth - (i === 0 ? 48 : 20))
         p.bar(x + (i === 0 ? 24 : 14), 468, i === 0 ? 210 : 104, value ?? 0, color)
       })
+      p.ctx.restore()
       if (!detail.length) return
       p.box(306, 526, 562, 2, 0, line)
       detail.forEach(([label, value], i) => {
@@ -361,6 +367,66 @@ function duelPanel(p: Paint, layout: Extract<Layout, { kind: 'match' | 'compare'
   }
 }
 
+function trendPanel(p: Paint, layout: Extract<Layout, { kind: 'trend' }>) {
+  const { hero, icon, mode, dates, series } = layout
+  const colors = { 胜率: teal, 出场率: blue, 禁用率: coral }
+  const spacing = 100
+  const x = (i: number) => 248 + spacing * i
+  const rowHeight = series.length === 1 ? 248 : 166
+  return {
+    bottom: 366 + rowHeight * series.length,
+    draw() {
+      heading(p, hero, mode + '   /   近 7 天趋势', { name: hero, icon })
+      p.box(36, 283, 868, this.bottom - 283, 28, '#fbfdfd')
+      p.text('期末值', 66, 321, 20, muted, true)
+      dates.forEach((d, i) => {
+        if (i === dates.length - 1) p.box(x(i) - 41, 303, 82, 36, 14, ink)
+        p.text(d.slice(5).replace('-', '/'), x(i), 321, 20, i === dates.length - 1 ? paper : muted, true, 'center', 76)
+      })
+      series.forEach(({ label, values, deltaPoints }, index) => {
+        const y = 354 + index * rowHeight
+        const color = colors[label]
+        p.box(62, y, 816, 1, 0, line)
+        const mid = y + rowHeight / 2
+        p.box(64, mid - 52, 5, 20, 2, color)
+        p.text(label, 80, mid - 42, 21, color, true)
+        p.text(percent(values.at(-1) ?? undefined), 62, mid - 1, 31, ink, true, 'left', 130)
+        const delta = deltaPoints == null ? '首尾暂无' : sign(deltaPoints) + ' 点'
+        p.text(delta, 65, mid + 41, 20, muted, true, 'left', 126)
+        const samples = values.filter((v) => v != null)
+        const min = samples.length ? Math.min(...samples) : 0
+        const max = samples.length ? Math.max(...samples) : 0
+        const top = y + 62, bottom = y + rowHeight - 31
+        const center = (min + max) / 2
+        // Keep flat lines centered. A tiny change should not span the entire plot.
+        const scale = (bottom - top) / Math.max(1, max - min)
+        const cy = (v: number) => (top + bottom) / 2 - (v - center) * scale
+        for (const h of [top, (top + bottom) / 2, bottom]) p.box(x(0), h, 600, 1, 0, line)
+        const c = p.ctx
+        c.save()
+        c.strokeStyle = color
+        c.lineWidth = 4
+        c.lineJoin = 'round'
+        c.beginPath()
+        values.forEach((v, i) => {
+          if (v == null) return
+          if (values[i - 1] == null) c.moveTo(x(i), cy(v))
+          else c.lineTo(x(i), cy(v))
+        })
+        c.stroke()
+        c.restore()
+        values.forEach((v, i) => {
+          p.text(v == null ? '—' : v.toFixed(2), x(i), y + 27, 21, i === values.length - 1 ? color : ink, true, 'center', 86)
+          if (v == null) return
+          const r = i === values.length - 1 ? 8 : 6
+          p.box(x(i) - r, cy(v) - r, 2 * r, 2 * r, r, color)
+          p.box(x(i) - 3, cy(v) - 3, 6, 6, 3, paper)
+        })
+      })
+    }
+  }
+}
+
 function changesPanel(p: Paint, layout: Extract<Layout, { kind: 'changes' }>, title: string) {
   const ranked = !layout.hero
   return {
@@ -390,6 +456,8 @@ function changesPanel(p: Paint, layout: Extract<Layout, { kind: 'changes' }>, ti
 function panel(p: Paint, a: Success) {
   const card = a.card
   switch (card?.kind) {
+    case 'trend':
+      return trendPanel(p, card)
     case 'hero':
       return heroPanel(p, card)
     case 'build':
@@ -429,7 +497,9 @@ export async function drawCard(answer: Success, icons: Map<string, Icon>) {
   const canvas = createCanvas(width, 1)
   const p = new Paint(canvas.getContext('2d'), icons)
   const body = panel(p, answer)
-  const notes = p.wrap(answer.notes, 21, width - 96)
+  const notes = p.wrap(answer.card?.kind === 'trend'
+    ? ['每日数值单位为 %，首尾差值单位为百分点。各行纵轴独立缩放。', ...answer.notes]
+    : answer.notes, 21, width - 96)
   const height = body.bottom + notes.length * 32 + 86
   if (height > 3100) throw Error('Card too tall')
   canvas.height = height
